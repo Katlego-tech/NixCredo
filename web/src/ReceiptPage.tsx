@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  ChevronRight,
   CircleCheck,
   CircleDashed,
   CircleSlash,
@@ -131,7 +132,7 @@ function ReceiptSlip({ receipt }: { receipt: Receipt }) {
   const StatusIcon = toneIcon[receipt.tone];
   return (
     <article className="slip" aria-labelledby="slip-status">
-      <header className="slip-head">
+      <div className="slip-head">
         <span className="slip-brand">
           NixCredo<span className="brand-dot">.</span>
         </span>
@@ -139,7 +140,7 @@ function ReceiptSlip({ receipt }: { receipt: Receipt }) {
           <StatusIcon size={16} aria-hidden />
           {receipt.status}
         </span>
-      </header>
+      </div>
 
       <div className="slip-owed">
         <span>Still owed</span>
@@ -232,7 +233,12 @@ function TechnicalDetails({ receipt }: { receipt: Receipt }) {
     ],
     ["Merchant signer", r.merchant, explorerAddress(r.merchant)],
     ["Customer ref", r.customerRef],
-    ["Details hash", r.detailsHash],
+    [
+      "Details hash",
+      /^0x0+$/.test(r.detailsHash)
+        ? "None (no items note on record)"
+        : r.detailsHash,
+    ],
     ["Chain", `Avalanche Fuji (${config.chainId})`],
   ];
   if (r.customerKey !== "0x0000000000000000000000000000000000000000")
@@ -252,7 +258,10 @@ function TechnicalDetails({ receipt }: { receipt: Receipt }) {
           lookUp();
       }}
     >
-      <summary>Technical details</summary>
+      <summary>
+        <ChevronRight size={16} aria-hidden className="tech-chevron" />
+        Technical details
+      </summary>
       <dl>
         {rows.map(([k, v, href]) => (
           <div key={k}>

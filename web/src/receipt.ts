@@ -2,21 +2,24 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
-  createPublicClient,
-  http,
   parseEventLogs,
   zeroAddress,
-  type Abi,
   type Address,
   type Hex,
   type Log,
-  type PublicClient,
 } from "viem";
-import abiJson from "../../shared/abi/NixCredo.json";
+import {
+  abi,
+  chain,
+  readIOU,
+  readRepayment,
+  type IOURecord,
+  type RepaymentRecord,
+} from "./chain";
 import { config } from "./config";
 import { formatRand } from "./money";
 
-export const abi = abiJson as Abi;
+export type { IOURecord, RepaymentRecord };
 
 // Enum order from shared/interface.md §3.
 export const AckType = { None: 0, GatewayAttested: 1, CustomerSigned: 2 };
@@ -35,31 +38,6 @@ export const RepaymentStatus = {
   Rejected: 3,
   Cancelled: 4,
 };
-
-export interface IOURecord {
-  merchant: Address;
-  customerKey: Address;
-  customerRef: Hex;
-  detailsHash: Hex;
-  amountCents: bigint;
-  repaidCents: bigint;
-  pendingCents: bigint;
-  createdAt: bigint;
-  recordedAt: bigint;
-  acknowledgedAt: bigint;
-  closedAt: bigint;
-  status: number;
-  ackType: number;
-}
-export interface RepaymentRecord {
-  iouId: Hex;
-  amountCents: bigint;
-  receivedAt: bigint;
-  recordedAt: bigint;
-  respondedAt: bigint;
-  status: number;
-  ackType: number;
-}
 
 export type Tone = "ok" | "wait" | "stop";
 
@@ -266,53 +244,41 @@ export function isReceiptId(value: string | undefined): value is Hex {
   );
 }
 
-export function receiptClient(cfg = config): PublicClient {
-  return createPublicClient({
-    transport: http(cfg.rpcUrl, { timeout: 15_000, retryCount: 2 }),
-  });
-}
-
 function isUnknown(error: unknown): boolean {
+  // readIOU throws its own error for a zero record; the contract reverts UnknownIOU.
+  if (error instanceof Error && error.message === "Agreement not found.")
+    return true;
   if (!(error instanceof BaseError)) return false;
   const revert = error.walk((e) => e instanceof ContractFunctionRevertedError);
   return (
     revert instanceof ContractFunctionRevertedError &&
-    (revert.data?.errorName === "UnknownIOU" ||
-      revert.data?.errorName === "UnknownRepayment")
+    revert.data?.errorName === "UnknownIOU"
   );
 }
 
 /** Reads one receipt from the contract. Throws on network or RPC failure. */
 export async function fetchReceipt(
   iouId: string | undefined,
-  client: PublicClient = receiptClient(),
-  contract: Address | null = config.contractAddress,
 ): Promise<ReceiptResult> {
   if (!isReceiptId(iouId)) return { kind: "not-found", reason: "malformed" };
+  const contract = config.contractAddress;
   if (!contract) throw new Error("No contract configured");
   const id = iouId.toLowerCase() as Hex;
-  const read = <T>(functionName: string, arg: Hex) =>
-    client.readContract({
-      address: contract,
-      abi,
-      functionName,
-      args: [arg],
-    }) as Promise<T>;
   let record: IOURecord;
   try {
-    record = await read<IOURecord>("getIOU", id);
+    record = await readIOU(id);
   } catch (error) {
     if (isUnknown(error)) return { kind: "not-found", reason: "unknown" };
     throw error;
   }
-  if (record.status === IOUStatus.None)
-    return { kind: "not-found", reason: "unknown" };
-  const ids = await read<readonly Hex[]>("getRepaymentIds", id);
+  const ids = (await chain.readContract({
+    address: contract,
+    abi,
+    functionName: "getRepaymentIds",
+    args: [id],
+  })) as readonly Hex[];
   const repayments = await Promise.all(
-    ids.map(async (rid) => ({
-      id: rid,
-      record: await read<RepaymentRecord>("getRepayment", rid),
-    })),
+    ids.map(async (rid) => ({ id: rid, record: await readRepayment(rid) })),
   );
   return { kind: "found", receipt: buildReceipt(id, record, repayments) };
 }
@@ -331,7 +297,7 @@ export interface TechnicalEvent {
 const LOG_WINDOW = 100n;
 
 async function blockAt(
-  client: PublicClient,
+  client: typeof chain,
   seconds: bigint,
   low: bigint,
   high: bigint,
@@ -361,7 +327,7 @@ async function blockAt(
  */
 export async function fetchTechnicalEvents(
   receipt: Receipt,
-  client: PublicClient = receiptClient(),
+  client: typeof chain = chain,
   contract: Address | null = config.contractAddress,
   deployBlock: bigint = config.deployBlock,
 ): Promise<TechnicalEvent[]> {

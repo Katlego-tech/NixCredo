@@ -240,6 +240,19 @@
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
+.slip-tech summary {
+  gap: 6px;
+  list-style: none;
+}
+.slip-tech summary::-webkit-details-marker {
+  display: none;
+}
+.tech-chevron {
+  transition: transform 0.15s;
+}
+.slip-tech[open] .tech-chevron {
+  transform: rotate(90deg);
+}
 .slip-tech[open] summary {
   color: var(--text);
 }
@@ -308,7 +321,9 @@
   .spin {
     animation: none;
   }
-  .stamp {
+  .stamp,
+  .tech-chevron {
     transform: none;
+    transition: none;
   }
 }
