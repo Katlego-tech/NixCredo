@@ -91,7 +91,7 @@ npm run smoke                  # the whole demo flow against the running backend
 
 Deploy and first records (Katlego's keys): `scripts/deploy-fuji.sh`, then `scripts/first-records.sh` (see `docs/setup.md` §2).
 
-Web app: see `web/README.md` once the W1 foundation (#10) is merged.
+Web app: see [`web/README.md`](web/README.md).
 
 ## Built before and during the event
 
