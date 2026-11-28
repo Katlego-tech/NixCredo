@@ -1,1 +1,13 @@
-{"chainId":43113,"rpcUrl":"https://api.avax-test.network/ext/bc/C/rpc","explorerUrl":"https://explorer-test.avax.network","contractAddress":"","gatewayAddress":""}
+{
+  "chainId": 43113,
+  "chainName": "Avalanche Fuji",
+  "rpcUrl": "https://api.avax-test.network/ext/bc/C/rpc",
+  "explorerTxUrl": "https://testnet.snowtrace.io/tx/",
+  "contractAddress": "0x0000000000000000000000000000000000000000",
+  "gatewayAddress": "0x0000000000000000000000000000000000000000",
+  "relayerAddress": "0x0000000000000000000000000000000000000000",
+  "deployBlock": 0,
+  "backendUrl": "http://localhost:8787",
+  "eip712": { "name": "NixCredo", "version": "1" },
+  "maxClockSkewSeconds": 900
+}
