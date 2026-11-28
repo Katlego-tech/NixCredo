@@ -54,7 +54,7 @@ Cash is not observed by the chain. The record shows what both sides acknowledged
 - `backend/`: relayer and SMS-simulator gateway.
 - `web/`: merchant app, basic-phone simulator and receipt page.
 - `shared/`: the contract between the parts, and `config.example.json`.
-- `docs/`: concept, design, research and event notes.
+- `docs/`: concept, design, research and event notes, and the task plan (`docs/tasks.md`).
 
 ## How to run
 
@@ -87,6 +87,8 @@ Backend and web: to be added.
 
 - Katlego (`Katlego-tech`): contracts and backend.
 - Kamo: web app.
+
+Who takes which task, and how: [`docs/tasks.md`](docs/tasks.md).
 
 ## Licence
 
