@@ -16,9 +16,9 @@ Draft by Katlego, edited after Kamo's review of #8. A few sentences for the form
 | Contract address on Fuji | `0x67efeFA2B3c3ca55804b53fF4B5DBe618b40c4BB` (https://testnet.snowtrace.io/address/0x67efeFA2B3c3ca55804b53fF4B5DBe618b40c4BB) |
 | Transaction 1 (`createIOU`) | `0x407568872f134b033775999bdfeea0e1400cd069d346c299b5e1a8b079effb70` |
 | Transaction 2 (`acknowledgeIOU`) | `0x5e08ffe0ddc65f53f962063cf3fcf7e405ce1eacc58eb9c41d6da26f456d1437` |
+| Team members' full names | to be confirmed by Katlego and Kamo |
 
 Do not submit `0xDe374B9c20Ce731C8a69986e6A36889ee28415D6`: it was the first deployment, retired because its keys were exposed.
-| Team members' full names | to be confirmed by Katlego and Kamo |
 
 ## Demo script (J1b)
 
