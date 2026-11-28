@@ -26,6 +26,8 @@ jobs:
           # Every commit, because the secret scan below reads the whole history.
           fetch-depth: 0
           persist-credentials: false
+          # The contracts import OpenZeppelin and forge-std as submodules.
+          submodules: recursive
 
       # A key that was committed and later deleted is still in the history, and still burned.
       # A pinned release, verified against its published checksum before it runs.
@@ -56,5 +58,34 @@ jobs:
             exit 1
           fi
 
-      # This project's own steps go here: install its pinned dependencies, then lint, type-check
-      # and test it with the same commands used locally before a push.
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      # Every step below writes its full output to logs/, which is kept as an artifact.
+      - name: Build the contracts
+        shell: bash
+        working-directory: contracts
+        run: |
+          set -o pipefail
+          mkdir -p "$GITHUB_WORKSPACE/logs"
+          forge --version 2>&1 | tee "$GITHUB_WORKSPACE/logs/forge-version.log"
+          forge build --sizes 2>&1 | tee "$GITHUB_WORKSPACE/logs/forge-build.log"
+
+      - name: Test the contracts
+        shell: bash
+        working-directory: contracts
+        run: |
+          set -o pipefail
+          forge test -vvv 2>&1 | tee "$GITHUB_WORKSPACE/logs/forge-test.log"
+
+      # Kept even when a step above fails, which is when the logs matter most.
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            logs/
+            ${{ runner.temp }}/gitleaks.log
+          retention-days: 90
+          if-no-files-found: warn

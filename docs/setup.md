@@ -97,3 +97,21 @@ NixCredo's users never need a wallet. These wallets are only for getting test AV
 
 - Move any leftover test AVAX back to your wallet if you want to reuse it.
 - Delete `backend/.env`. The keys were for today only.
+
+## 7. Logs
+
+Every run is logged so a failure can be read afterwards.
+
+**On this machine.** Start any command through the wrapper:
+
+```bash
+scripts/log-run.sh test   -- forge test -vvv --root contracts
+scripts/log-run.sh deploy -- forge script ... --root contracts
+scripts/log-run.sh relay  -- npm --prefix backend run dev
+```
+
+Each run writes `logs/<date>-<time>-<name>.log` with the command, the commit, the output and the exit code. `logs/latest-<name>.log` points at the newest one. The `logs/` folder is not committed. Never pass a private key on the command line, because it would be written to the log.
+
+**On GitHub.** The `checks` workflow runs on every pull request and on `main`. It scans for secrets, then builds and tests the contracts. Its full output is saved as an artifact named `logs-<run id>-<attempt>` and kept for 90 days. Open the run under the Actions tab and download it from the Artifacts section.
+
+**Deploy records.** Foundry writes every broadcast transaction to `contracts/broadcast/`. The Fuji records (chain 43113) are committed, because they are evidence of the deployment.

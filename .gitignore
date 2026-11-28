@@ -17,8 +17,9 @@ contracts/out/
 contracts/cache/
 contracts/broadcast/*/31337/
 
-# Local run data
+# Local run data and run logs (scripts/log-run.sh)
 backend/data/
+logs/
 
 # Machine files
 .DS_Store
