@@ -188,6 +188,8 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub "${AWS::StackName}-backend"
+        - Key: nixcredo-stack
+          Value: !Ref AWS::StackName
       UserData:
         Fn::Base64: !Sub |
           #!/bin/bash

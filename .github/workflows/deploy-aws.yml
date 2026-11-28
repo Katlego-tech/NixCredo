@@ -1,0 +1,81 @@
+name: deploy-aws
+
+# Deploys to AWS after the `checks` workflow succeeds on a push to main. See deploy/aws/README.md.
+on:
+  workflow_run:
+    workflows: [checks]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Off until Katlego sets the repository variable AWS_AUTO_DEPLOY to "true", so merging this
+    # workflow creates nothing in AWS by itself. A manual run (workflow_dispatch) deploys the tip of main.
+    if: >-
+      vars.AWS_AUTO_DEPLOY == 'true' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: aws-production
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || 'main' }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Only deploy the newest main
+        id: latest
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git fetch origin main
+          HEAD_SHA="${RUN_SHA:-$(git rev-parse HEAD)}"
+          if [ "$HEAD_SHA" = "$(git rev-parse origin/main)" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$HEAD_SHA is no longer the tip of main; a newer merge will deploy."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Require the deploy role variable
+        if: steps.latest.outputs.deploy == 'true'
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE_ARN" ]; then
+            echo "::error::Repository variable AWS_DEPLOY_ROLE_ARN is empty. See deploy/aws/README.md, Automatic deploy."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        if: steps.latest.outputs.deploy == 'true'
+        with:
+          node-version: 24
+
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5  # v6.3.1
+        if: steps.latest.outputs.deploy == 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-west-1' }}
+
+      - name: Deploy
+        if: steps.latest.outputs.deploy == 'true'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-1' }}
+          CFN_ROLE_ARN: ${{ vars.AWS_CFN_ROLE_ARN }}
+          HOSTED_RELAYER_ADDRESS: ${{ vars.HOSTED_RELAYER_ADDRESS }}
+          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
+        run: scripts/deploy-aws.sh up

@@ -50,9 +50,34 @@ scripts/deploy-aws.sh secrets --relayer backend/.env.aws --gateway backend/.env
 
 The backend refuses a relayer key that does not match `relayerAddress` in its config (`backend/src/config.ts`). So `up` writes `shared/config.aws.json` into the backend tarball, a copy of `shared/config.json` with `relayerAddress` set to `HOSTED_RELAYER_ADDRESS`, and the service reads it through `CONFIG_PATH`. The committed `shared/config.json` is not changed. If `HOSTED_RELAYER_ADDRESS` is unset, `up` falls back to the laptop relayer and warns.
 
+**Before a live demo:** if the hosted backend uses the laptop relayer (`HOSTED_RELAYER_ADDRESS` unset), do not run both backends at once: they send from one wallet and fail with "nonce too low". Either deploy with a separate, funded relayer (its key in `/nixcredo/RELAYER_PRIVATE_KEY` and its address in `HOSTED_RELAYER_ADDRESS`, also as the repo variable), or stop one backend before the demo.
+
 `secrets <env-file>` is the shorthand for one file that holds both variables. It refuses if the two keys are equal.
 
 `secrets` copies `RELAYER_PRIVATE_KEY` and `GATEWAY_PRIVATE_KEY` into SSM Parameter Store as SecureString values under `/nixcredo/`. Values are passed through a private temporary file, never on the command line, and are not printed. On each service start the instance fetches them, writes `/run/nixcredo/env` (mode 0600, root only) and systemd loads it. The values are not in the template, the tarball or the bucket.
+
+## Automatic deploy
+
+Every successful `checks` run on a push to `main` deploys to AWS through GitHub OIDC. There are no long-lived AWS keys in GitHub.
+
+One-time setup, from a shell with admin access to the account:
+
+1. `scripts/deploy-aws.sh bootstrap-ci` deploys `github-deploy-role.yml` as stack `nixcredo-github-deploy` and prints `DeployRoleArn` and `CfnExecutionRoleArn`. It uses the account's existing GitHub OIDC provider.
+2. In the repository settings, create the `aws-production` environment and restrict it to `main` under deployment branches. Adding yourself as a required reviewer makes each deploy wait for your approval; leave that off for fully automatic deploys.
+3. Set the repository variables (they are public values, not secrets):
+   ```sh
+   gh variable set AWS_DEPLOY_ROLE_ARN --body <DeployRoleArn>
+   gh variable set AWS_CFN_ROLE_ARN --body <CfnExecutionRoleArn>
+   gh variable set HOSTED_RELAYER_ADDRESS --body <address of the AWS relayer key>
+   gh variable set BUDGET_EMAIL --body <email>
+   ```
+   `AWS_REGION` is optional and defaults to `eu-west-1`.
+4. Run `scripts/deploy-aws.sh secrets ...` once by hand. The deploy role can check that the two parameters exist but cannot read them.
+5. Turn it on last: `gh variable set AWS_AUTO_DEPLOY --body true`. Until then the workflow's job is skipped, so merging it creates nothing in AWS. Set it to anything else to turn deploys off again.
+
+What triggers a deploy: the `deploy-aws` workflow runs when the `checks` workflow completes successfully for a push to `main`. Pull request runs never deploy. You can also start a deploy of the tip of `main` by hand from the Actions tab (Run workflow). If a newer commit has already landed on `main`, the older run prints a notice and exits, and the newer run deploys. Deploys run one at a time.
+
+Trust boundary: the deploy role can only be assumed by jobs in the `aws-production` environment of this repository, but CloudFormation applies `stack.yml` with administrator rights. Anyone who can push to `main` can therefore change `stack.yml` and run code in the account. `main` has no branch protection today, so require pull requests and the `checks` status on `main`.
 
 ## Shell and logs
 
