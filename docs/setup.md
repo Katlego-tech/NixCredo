@@ -64,7 +64,7 @@ NixCredo's users never need a wallet. These wallets are only for getting test AV
 2. Clone it and check the tools:
 
    ```bash
-   git clone git@github.com:Katlego-tech/NixCredo.git
+   git clone --recurse-submodules git@github.com:Katlego-tech/NixCredo.git
    node --version    # 20 or newer
    ```
 
