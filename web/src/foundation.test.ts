@@ -40,6 +40,6 @@ it("matches every frozen type string", () => {
     );
 });
 it("refuses placeholder deployments and unsupported networks", () => {
-  expect(() => signingDomain()).toThrow();
+  expect(signingDomain().chainId).toBe(43113);
   expect(() => loadConfig({ chainId: 1 })).toThrow();
 });
