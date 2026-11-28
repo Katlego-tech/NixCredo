@@ -48,7 +48,7 @@ NixCredo's users never need a wallet. These wallets are only for getting test AV
    cast wallet import nixcredo-deployer --interactive
    ```
 
-4. Copy `.env.example` to `backend/.env` and paste the relayer and gateway private keys there. `backend/.env` is ignored by git. Check with `git status` that it does not appear.
+4. Copy `.env.example` to `backend/.env` and paste the relayer and gateway private keys and their addresses there. `backend/.env` is ignored by git. Check with `git status` that it does not appear.
 5. Send test AVAX from your wallet to the **deployer** address and the **relayer** address. The gateway key needs none, because it only signs.
 6. Check the balances:
 
@@ -56,7 +56,15 @@ NixCredo's users never need a wallet. These wallets are only for getting test AV
    cast balance <address> --ether --rpc-url https://api.avax-test.network/ext/bc/C/rpc
    ```
 
-7. Write the three **addresses** (never the keys) into `shared/config.json` once the contract is deployed.
+7. Deploy and send the first two transactions (asks for the keystore password):
+
+   ```bash
+   scripts/log-run.sh deploy -- scripts/deploy-fuji.sh          # writes shared/config.json and shared/abi/NixCredo.json
+   scripts/log-run.sh first-records -- scripts/first-records.sh # createIOU + acknowledgeIOU; prints both hashes
+   ```
+
+   Put the contract address and both hashes in the README status table (task K6), and commit
+   `shared/config.json`, `shared/abi/` and `contracts/broadcast/*/43113/`.
 
 ## 3. Kamo: repository and tools
 
