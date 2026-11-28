@@ -97,9 +97,11 @@ interface INixCredo {
     event RepaymentCancelled(bytes32 indexed repaymentId, bytes32 indexed iouId, address indexed merchant);
     event IOUSettled(bytes32 indexed iouId, address indexed signer, uint64 totalRepaidCents, uint64 settledAt);
     // IOUSettled.signer = the signer of the final RepaymentConfirmation.
+    event GatewayUpdated(address indexed previousGateway, address indexed newGateway);
+    // Emitted at deploy (previousGateway = 0) and on every setGateway.
 
     // ---------- errors ----------
-    error ZeroAddress();                                   // constructor gateway = 0
+    error ZeroAddress();                                   // gateway = 0 (constructor or setGateway)
     error InvalidSignature();                              // tryRecover failed (bad length, high s, garbage)
     error SignerMismatch(address expected, address recovered);
     error AckTypeNotAllowed(AckType ackType);              // None, or CustomerSigned with customerKey = 0
@@ -126,6 +128,9 @@ interface INixCredo {
     function confirmRepayment(RepaymentConfirmation calldata confirmation, bytes calldata sig) external;
     function rejectRepayment(RepaymentRejection calldata rejection, bytes calldata sig) external;
     function cancelRepayment(RepaymentCancellation calldata cancellation, bytes calldata merchantSig) external;
+
+    // ---------- access control (owner only; OpenZeppelin Ownable, owner = deployer) ----------
+    function setGateway(address newGateway) external;
 
     // ---------- reads ----------
     function getOutstandingBalance(bytes32 iouId) external view returns (uint64);
