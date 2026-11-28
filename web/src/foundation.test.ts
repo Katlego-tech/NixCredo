@@ -40,6 +40,34 @@ it("matches every frozen type string", () => {
     );
 });
 it("refuses placeholder deployments and unsupported networks", () => {
-  expect(() => signingDomain()).toThrow();
+  const base = {
+    chainId: 43113,
+    rpcUrl: "https://api.avax-test.network/ext/bc/C/rpc",
+  };
+  expect(() =>
+    signingDomain(loadConfig({ ...base, contractAddress: "" })),
+  ).toThrow();
+  expect(() =>
+    signingDomain(
+      loadConfig({
+        ...base,
+        contractAddress: "0x0000000000000000000000000000000000000000",
+      }),
+    ),
+  ).toThrow();
   expect(() => loadConfig({ chainId: 1 })).toThrow();
+});
+it("builds the signing domain from the deployment (interface §1)", () => {
+  const contractAddress = "0x67efeFA2B3c3ca55804b53fF4B5DBe618b40c4BB";
+  const cfg = loadConfig({
+    chainId: 43113,
+    rpcUrl: "https://api.avax-test.network/ext/bc/C/rpc",
+    contractAddress,
+  });
+  expect(signingDomain(cfg)).toEqual({
+    name: "NixCredo",
+    version: "1",
+    chainId: 43113,
+    verifyingContract: contractAddress,
+  });
 });
