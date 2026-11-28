@@ -17,7 +17,12 @@ export const PHONES = [
 ] as const;
 
 const PHONE_IDS = new Set<string>(PHONES.map((p) => p.phoneId));
+/** Wrong PINs allowed per record (iouId or repaymentId), ever, across every reissued code. */
 const MAX_PIN_ATTEMPTS = 3;
+/** Wrong PINs allowed per customer across all records; then the PIN is disabled until the shop adds them again. */
+const MAX_CUSTOMER_WRONG_PINS = 6;
+const LOCKED_RECORD_REPLY = "Too many wrong PINs. Ask the shop to record it again.";
+const LOCKED_CUSTOMER_REPLY = "Too many wrong PINs. Ask the shop to add you again.";
 const DEFAULT_SHOP_LABEL = "Your shop";
 const BYTES32_RE = /^0x[0-9a-fA-F]{64}$/;
 const ZERO32 = `0x${"0".repeat(64)}`;
@@ -36,6 +41,7 @@ interface Customer {
   phoneId: string;
   shopLabel: string;
   pin: PinHash | null;
+  wrongPins?: number; // across all records; absent = 0
 }
 
 interface GatewayRequest {
@@ -48,7 +54,7 @@ interface GatewayRequest {
   state: RequestState;
   code?: string; // relay refusal code when state = failed
   answer?: "accept" | "reject";
-  attempts: number;
+  attempts: number; // wrong PINs on this record id, carried over when a code is reissued
   updatedAt: number;
 }
 
@@ -252,6 +258,11 @@ export class Gateway {
       }
       if (existing && existing.phoneId === phoneId) {
         existing.shopLabel = label;
+        if ((existing.wrongPins ?? 0) >= MAX_CUSTOMER_WRONG_PINS) {
+          // Added again after the PIN was disabled: the customer sets a new PIN.
+          existing.pin = null;
+          existing.wrongPins = 0;
+        }
         if (!existing.pin) this.sms(phoneId, this.welcomeText(label));
       } else {
         // New link, or the customer moved to another phone: a PIN set on the old phone does not carry over.
@@ -275,10 +286,16 @@ export class Gateway {
     return v.toLowerCase() as Hex;
   }
 
-  /** Re-asking for an open request resends the same SMS; after a lock or a failed relay, a new code is issued. */
+  /**
+   * Re-asking for an open request resends the same SMS; after a failed relay a new code is issued (keeping
+   * the record's wrong-PIN count). A record with 3 wrong PINs is never reissued: the shop cancels it.
+   */
   private reuseOrNew(id: Hex): GatewayRequest | "new" {
     const r = this.state.requests[id];
-    if (!r || r.state === "locked" || r.state === "failed") return "new";
+    if (r && (r.state === "locked" || r.attempts >= MAX_PIN_ATTEMPTS)) {
+      throw new GatewayError(409, "WRONG_STATE", "Too many wrong PINs on this record. Cancel it and record it again.");
+    }
+    if (!r || r.state === "failed") return "new";
     if (r.state === "sms_sent") return r;
     throw new GatewayError(409, "WRONG_STATE", "The customer has already answered this request.");
   }
@@ -295,7 +312,7 @@ export class Gateway {
 
       let r = this.reuseOrNew(iouId);
       if (r === "new") {
-        r = { id: iouId, kind: "iou", refCode: this.newRefCode("iou"), customerRef: ref, iouId, phoneId: customer.phoneId, state: "sms_sent", attempts: 0, updatedAt: now() };
+        r = { id: iouId, kind: "iou", refCode: this.newRefCode("iou"), customerRef: ref, iouId, phoneId: customer.phoneId, state: "sms_sent", attempts: this.state.requests[iouId]?.attempts ?? 0, updatedAt: now() };
         this.state.requests[iouId] = r;
       }
       this.sms(
@@ -327,7 +344,7 @@ export class Gateway {
 
       let r = this.reuseOrNew(repaymentId);
       if (r === "new") {
-        r = { id: repaymentId, kind: "repayment", refCode: this.newRefCode("repayment"), customerRef: ref, iouId, phoneId: customer.phoneId, state: "sms_sent", attempts: 0, updatedAt: now() };
+        r = { id: repaymentId, kind: "repayment", refCode: this.newRefCode("repayment"), customerRef: ref, iouId, phoneId: customer.phoneId, state: "sms_sent", attempts: this.state.requests[repaymentId]?.attempts ?? 0, updatedAt: now() };
         this.state.requests[repaymentId] = r;
       }
       this.sms(
@@ -400,7 +417,8 @@ export class Gateway {
     const customer = this.state.customers[r.customerRef];
     // Bound to the phone the SMS went to, and that phone must still be the customer's.
     if (!customer || r.phoneId !== phoneId || customer.phoneId !== phoneId) return "This reference is not for this phone.";
-    if (r.state === "locked") return "Too many wrong PINs. Ask the shop to send it again.";
+    if ((customer.wrongPins ?? 0) >= MAX_CUSTOMER_WRONG_PINS) return LOCKED_CUSTOMER_REPLY;
+    if (r.state === "locked" || r.attempts >= MAX_PIN_ATTEMPTS) return LOCKED_RECORD_REPLY;
     const retryableFailure = r.state === "failed" && r.code !== undefined && RETRYABLE_RELAY_CODES.has(r.code);
     if (r.state !== "sms_sent" && !retryableFailure) return "This reference is already answered.";
     if (!customer.pin) return "Set your PIN first: reply PIN followed by 4 digits.";
@@ -408,11 +426,11 @@ export class Gateway {
     if (!this.pinMatches(customer, pin)) {
       r.attempts += 1;
       r.updatedAt = now();
-      if (r.attempts >= MAX_PIN_ATTEMPTS) {
-        this.setState(r, "locked");
-        return "Too many wrong PINs. Ask the shop to send it again.";
-      }
-      const left = MAX_PIN_ATTEMPTS - r.attempts;
+      customer.wrongPins = (customer.wrongPins ?? 0) + 1;
+      if (r.attempts >= MAX_PIN_ATTEMPTS) this.setState(r, "locked");
+      if (customer.wrongPins >= MAX_CUSTOMER_WRONG_PINS) return LOCKED_CUSTOMER_REPLY;
+      if (r.attempts >= MAX_PIN_ATTEMPTS) return LOCKED_RECORD_REPLY;
+      const left = Math.min(MAX_PIN_ATTEMPTS - r.attempts, MAX_CUSTOMER_WRONG_PINS - customer.wrongPins);
       return `Wrong PIN. ${left} ${left === 1 ? "try" : "tries"} left.`;
     }
 

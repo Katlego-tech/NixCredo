@@ -257,14 +257,28 @@ export class Relayer {
     try {
       if (action === "createIOU") {
         const r = await this.reader.getIOU(m.iouId as Hex);
-        if (r && r.merchant === m.merchant && r.amountCents === BigInt(m.amountCents!) && r.customerRef.toLowerCase() === m.customerRef) {
+        // Every persisted field of the signed IOU must match; hex compared without case.
+        const same =
+          r !== null &&
+          r.merchant.toLowerCase() === m.merchant!.toLowerCase() &&
+          r.customerRef.toLowerCase() === m.customerRef!.toLowerCase() &&
+          r.customerKey.toLowerCase() === m.customerKey!.toLowerCase() &&
+          r.amountCents === BigInt(m.amountCents!) &&
+          r.detailsHash.toLowerCase() === m.detailsHash!.toLowerCase() &&
+          r.createdAt === BigInt(m.createdAt!);
+        if (same) {
           return { httpStatus: 200, body: { ok: true, status: "already_recorded" } };
         }
         return different;
       }
       if (action === "proposeRepayment") {
         const p = await this.reader.getRepayment(m.repaymentId as Hex);
-        if (p && p.iouId.toLowerCase() === m.iouId && p.amountCents === BigInt(m.amountCents!)) {
+        const same =
+          p !== null &&
+          p.iouId.toLowerCase() === m.iouId!.toLowerCase() &&
+          p.amountCents === BigInt(m.amountCents!) &&
+          p.receivedAt === BigInt(m.receivedAt!);
+        if (same) {
           return { httpStatus: 200, body: { ok: true, status: "already_recorded" } };
         }
         return different;

@@ -24,6 +24,10 @@ Needs Node 24.
 Gateway state is saved to `backend/data/gateway.json` and every signed message to `backend/data/attestations.jsonl`
 (`DATA_DIR` overrides the folder). Both are ignored by git.
 
+## Limits
+
+The simulator's phones are open to anyone using the demo, so the PIN checks (3 wrong PINs per record, 6 per customer) show the intended rules, not real phone security.
+
 ## Test
 
 ```

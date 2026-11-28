@@ -9,6 +9,8 @@ import { call, id32, iouMessage, nowSec, signed, startService, startWorld, type 
 let world: World;
 let svc: Service;
 const PIN = "4821";
+const LOCKED_RECORD = "Too many wrong PINs. Ask the shop to record it again.";
+const LOCKED_CUSTOMER = "Too many wrong PINs. Ask the shop to add you again.";
 
 beforeAll(async () => {
   world = await startWorld();
@@ -313,20 +315,16 @@ describe("5. declines", () => {
 // ------------------------------------------------------------------ 6. PIN rules
 
 describe("6. PIN rules", () => {
-  it("3 wrong PINs lock the reference; a re-sent request gets a new code that works", async () => {
+  it("3 wrong PINs lock the record for good", async () => {
     const customerRef = await customerOn("sim-1");
     const iouId = await relayIOU("50000", customerRef);
     const { refCode } = (await post("/gateway/iou-requests", { iouId })).json;
     expect(await sms("sim-1", `ACCEPT ${refCode} 1111`)).toBe("Wrong PIN. 2 tries left.");
     expect(await sms("sim-1", `ACCEPT ${refCode} 2222`)).toBe("Wrong PIN. 1 try left.");
-    expect(await sms("sim-1", `ACCEPT ${refCode} 3333`)).toBe("Too many wrong PINs. Ask the shop to send it again.");
+    expect(await sms("sim-1", `ACCEPT ${refCode} 3333`)).toBe(LOCKED_RECORD);
     expect((await get(`/gateway/requests?id=${iouId}`)).json.state).toBe("locked");
-    expect(await sms("sim-1", `ACCEPT ${refCode} ${PIN}`)).toBe("Too many wrong PINs. Ask the shop to send it again.");
+    expect(await sms("sim-1", `ACCEPT ${refCode} ${PIN}`)).toBe(LOCKED_RECORD);
     expect((await chainIOU(iouId)).status).toBe(1); // still Pending
-
-    const again = (await post("/gateway/iou-requests", { iouId })).json.refCode as string;
-    expect(await sms("sim-1", `ACCEPT ${again} ${PIN}`)).toMatch(/is recorded\.$/);
-    expect((await chainIOU(iouId)).status).toBe(2);
   });
 
   it("a reply from sim-2 to sim-1's code is not for this phone and counts no attempt", async () => {
@@ -415,8 +413,8 @@ describe("8. review fixes", () => {
     expect(await sms("sim-2", `ACCEPT ${refCode} 5555`)).toBe("This reference is not for this phone.");
     expect((await chainIOU(iouId)).status).toBe(1);
 
-    // A request sent after the relink goes to sim-2 and works only there.
-    const fresh = (await post("/gateway/iou-requests", { iouId })).json.refCode as string;
+    // A new record after the relink goes to sim-2 and works only there.
+    const fresh = (await post("/gateway/iou-requests", { iouId: await relayIOU("50000", customerRef) })).json.refCode as string;
     expect(await sms("sim-1", `ACCEPT ${fresh} ${PIN}`)).toBe("This reference is not for this phone.");
     expect(await sms("sim-2", `ACCEPT ${fresh} 5555`)).toMatch(/is recorded\.$/);
   });
@@ -465,5 +463,91 @@ describe("8. review fixes", () => {
     // Every message a phone sent (inbox response and gateway.json), across all tests, has no PIN in it.
     for (const body of [...sent, ...stored].filter((b) => b !== "hello 4821")) expect(body).not.toContain(PIN);
     expect(stored).toContain("hello 4821");
+  });
+
+  it("test_lock_reissue_cycle_cannot_reset_attempts", async () => {
+    const customerRef = await customerOn("sim-1");
+    const iouId = await relayIOU("50000", customerRef);
+    const { refCode } = (await post("/gateway/iou-requests", { iouId })).json;
+    const signedBefore = attestations().length;
+    for (const wrong of ["1111", "2222"]) await sms("sim-1", `ACCEPT ${refCode} ${wrong}`);
+    expect(await sms("sim-1", `ACCEPT ${refCode} 3333`)).toBe(LOCKED_RECORD);
+
+    for (let cycle = 0; cycle < 3; cycle++) {
+      // Reissuing never gives a fresh budget: no new code, the record stays locked.
+      const again = await post("/gateway/iou-requests", { iouId });
+      expect(again.status).toBe(409);
+      expect(again.json).toEqual({ ok: false, code: "WRONG_STATE", message: "Too many wrong PINs on this record. Cancel it and record it again." });
+      // The 4th+ guess, even the right PIN, is refused before any PIN check.
+      expect(await sms("sim-1", `ACCEPT ${refCode} ${cycle === 2 ? PIN : "4444"}`)).toBe(LOCKED_RECORD);
+    }
+    expect((await get(`/gateway/requests?id=${iouId}`)).json).toMatchObject({ refCode, state: "locked" });
+    expect(attestations().length).toBe(signedBefore); // nothing signed
+    expect((await chainIOU(iouId)).status).toBe(1); // nothing relayed
+  });
+
+  it("test_customer_wide_wrong_pin_cap", async () => {
+    const customerRef = await customerOn("sim-1");
+    const codes: { iouId: Hex; refCode: string }[] = [];
+    for (let i = 0; i < 4; i++) {
+      const iouId = await relayIOU("10000", customerRef);
+      codes.push({ iouId, refCode: (await post("/gateway/iou-requests", { iouId })).json.refCode });
+    }
+    // 2 wrong PINs on each of 3 records = 6 for this customer; no record reaches its own 3.
+    expect(await sms("sim-1", `ACCEPT ${codes[0]!.refCode} 1111`)).toBe("Wrong PIN. 2 tries left.");
+    expect(await sms("sim-1", `ACCEPT ${codes[0]!.refCode} 1112`)).toBe("Wrong PIN. 1 try left.");
+    expect(await sms("sim-1", `ACCEPT ${codes[1]!.refCode} 1113`)).toBe("Wrong PIN. 2 tries left.");
+    expect(await sms("sim-1", `ACCEPT ${codes[1]!.refCode} 1114`)).toBe("Wrong PIN. 1 try left.");
+    expect(await sms("sim-1", `ACCEPT ${codes[2]!.refCode} 1115`)).toBe("Wrong PIN. 1 try left."); // 1 left for the customer
+    expect(await sms("sim-1", `ACCEPT ${codes[2]!.refCode} 1116`)).toBe(LOCKED_CUSTOMER);
+
+    // The PIN is disabled: even the right PIN on an untouched record is refused, and nothing is signed.
+    const signedBefore = attestations().length;
+    expect(await sms("sim-1", `ACCEPT ${codes[3]!.refCode} ${PIN}`)).toBe(LOCKED_CUSTOMER);
+    expect(await sms("sim-1", `ACCEPT ${codes[2]!.refCode} ${PIN}`)).toBe(LOCKED_CUSTOMER);
+    expect(attestations().length).toBe(signedBefore);
+    expect((await chainIOU(codes[3]!.iouId)).status).toBe(1);
+
+    // The merchant adds the customer again: welcome SMS, a new PIN, and answers work.
+    expect((await post("/gateway/customers", { customerRef, phoneId: "sim-1" })).json).toEqual({ ok: true });
+    expect(await lastIn("sim-1")).toMatch(/added you as a credit customer/);
+    expect(await sms("sim-1", "PIN 7777")).toMatch(/PIN is set/);
+    expect(await sms("sim-1", `ACCEPT ${codes[3]!.refCode} 7777`)).toMatch(/is recorded\.$/);
+  });
+
+  it("test_duplicate_with_different_field_is_duplicate_id", async () => {
+    const s = await signed(world, world.merchant, "IOU", iouMessage(world, "50000", id32()));
+    expect((await post("/relay", { action: "createIOU", ...s })).json.status).toBe("verified");
+    const changes: Record<string, string> = {
+      merchant: privateKeyToAccount(generatePrivateKey()).address,
+      customerRef: id32(),
+      customerKey: privateKeyToAccount(generatePrivateKey()).address,
+      amountCents: "50001",
+      detailsHash: id32(),
+      createdAt: String(Number(s.message.createdAt) - 10),
+    };
+    for (const [field, value] of Object.entries(changes)) {
+      const changed = await signed(world, world.merchant, "IOU", { ...s.message, [field]: value });
+      const r = await post("/relay", { action: "createIOU", ...changed });
+      expect(r.json.code, field).toBe("DUPLICATE_ID");
+    }
+    const upper = { ...s.message, merchant: s.message.merchant!.toLowerCase(), customerRef: s.message.customerRef!.toUpperCase().replace("0X", "0x") };
+    expect((await post("/relay", { action: "createIOU", message: upper, signature: s.signature })).json).toEqual({ ok: true, status: "already_recorded" });
+
+    const { iouId } = await activeIOU("50000");
+    const repaymentId = id32();
+    const rep = await signed(world, world.merchant, "Repayment", { repaymentId, iouId, amountCents: "10000", receivedAt: String(nowSec()) });
+    expect((await post("/relay", { action: "proposeRepayment", ...rep })).json.status).toBe("verified");
+    const repChanges: Record<string, string> = {
+      iouId: id32(),
+      amountCents: "10001",
+      receivedAt: String(Number(rep.message.receivedAt) - 10),
+    };
+    for (const [field, value] of Object.entries(repChanges)) {
+      const changed = await signed(world, world.merchant, "Repayment", { ...rep.message, [field]: value });
+      const r = await post("/relay", { action: "proposeRepayment", ...changed });
+      expect(r.json.code, field).toBe("DUPLICATE_ID");
+    }
+    expect((await post("/relay", { action: "proposeRepayment", ...rep })).json).toEqual({ ok: true, status: "already_recorded" });
   });
 });
