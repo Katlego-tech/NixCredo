@@ -1,0 +1,23 @@
+# NixCredo: submission
+
+The text and evidence for the organisers' form ([docs/tasks.md](tasks.md) §5). Team name: `NixCredo`. Track 3, ShopCredit.
+
+## Why this needs a blockchain (J1a)
+
+Draft by Katlego; Kamo edits. A few sentences for the form:
+
+> Today a spaza shop's credit record is the shopkeeper's notebook or a ledger app only the shopkeeper writes, so the customer has no say in what it shows. In NixCredo the merchant signs each IOU and cash repayment, and the customer accepts it from a basic phone by SMS and PIN. Avalanche keeps the accepted record, and nobody can edit or delete it afterwards: not the shop, not the customer, and not us as the app's operator. It also stays readable if we shut down. The contract enforces the rules itself: an IOU counts only once the customer accepts it, a repayment can never exceed what is owed, and the IOU closes at zero. Each acceptance and part-payment gets a date, which matters because under the Prescription Act an acknowledgement or part-payment by the debtor restarts the three-year clock. The chain cannot see cash, and today's SMS acceptance trusts our gateway. A database with SMS confirmation would give part of this, but the database's operator could rewrite it.
+
+## Evidence for the form
+
+| Field | Value |
+|---|---|
+| Public repository | <https://github.com/Katlego-tech/NixCredo> |
+| Contract address on Fuji | filled in by K6 after the deploy |
+| Transaction 1 (`createIOU`) | filled in by K6 |
+| Transaction 2 (`acknowledgeIOU`) | filled in by K6 |
+| Team members' full names | to be confirmed by Katlego and Kamo |
+
+## Demo script (J1b)
+
+Kamo narrates; Katlego operates the phone page. Written by 14:45 from [design.md](design.md) §9.
