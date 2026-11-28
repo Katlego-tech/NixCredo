@@ -44,6 +44,7 @@ interface GatewayRequest {
   refCode: string;
   customerRef: Hex;
   iouId: Hex; // the IOU itself, or the repayment's IOU
+  phoneId: string; // the phone the SMS went to; only that phone can answer this request
   state: RequestState;
   code?: string; // relay refusal code when state = failed
   answer?: "accept" | "reject";
@@ -80,6 +81,14 @@ const RETRYABLE_RELAY_CODES = new Set(["RELAYER_UNAVAILABLE", "CHAIN_ERROR", "NO
 
 function now(): number {
   return Math.floor(Date.now() / 1000);
+}
+
+/** Replaces the 4 PIN digits of a PIN, ACCEPT/REJECT or YES/NO command with ****; other texts stay as they are. */
+export function maskPin(text: string): string {
+  return text
+    .replace(/^(\s*PIN\s+)\d{4}(\s*)$/i, "$1****$2")
+    .replace(/^(\s*(?:ACCEPT|REJECT)\s+SC\d{4}\s+)\d{4}(\s*)$/i, "$1****$2")
+    .replace(/^(\s*(?:YES|NO)\s+\d{4}\s+)\d{4}(\s*)$/i, "$1****$2");
 }
 
 function hashPin(pin: string, salt: Buffer): Buffer {
@@ -234,6 +243,13 @@ export class Gateway {
       }
       const ref = customerRef.toLowerCase();
       const existing = this.state.customers[ref];
+      if (existing && existing.phoneId !== phoneId) {
+        // customerRef is public on chain: never move a customer while a request still waits for its phone.
+        const open = Object.values(this.state.requests).some(
+          (r) => r.customerRef === ref && (r.state === "sms_sent" || r.state === "accepted" || r.state === "rejected"),
+        );
+        if (open) throw new GatewayError(409, "WRONG_STATE", "This customer has a request waiting for an answer.");
+      }
       if (existing && existing.phoneId === phoneId) {
         existing.shopLabel = label;
         if (!existing.pin) this.sms(phoneId, this.welcomeText(label));
@@ -279,11 +295,11 @@ export class Gateway {
 
       let r = this.reuseOrNew(iouId);
       if (r === "new") {
-        r = { id: iouId, kind: "iou", refCode: this.newRefCode("iou"), customerRef: ref, iouId, state: "sms_sent", attempts: 0, updatedAt: now() };
+        r = { id: iouId, kind: "iou", refCode: this.newRefCode("iou"), customerRef: ref, iouId, phoneId: customer.phoneId, state: "sms_sent", attempts: 0, updatedAt: now() };
         this.state.requests[iouId] = r;
       }
       this.sms(
-        customer.phoneId,
+        r.phoneId,
         `NixCredo: ${customer.shopLabel} records ${formatRand(iou.amountCents)} on credit, ref ${r.refCode}. ` +
           `Reply ACCEPT ${r.refCode} <PIN> or REJECT ${r.refCode} <PIN>.`,
       );
@@ -311,11 +327,11 @@ export class Gateway {
 
       let r = this.reuseOrNew(repaymentId);
       if (r === "new") {
-        r = { id: repaymentId, kind: "repayment", refCode: this.newRefCode("repayment"), customerRef: ref, iouId, state: "sms_sent", attempts: 0, updatedAt: now() };
+        r = { id: repaymentId, kind: "repayment", refCode: this.newRefCode("repayment"), customerRef: ref, iouId, phoneId: customer.phoneId, state: "sms_sent", attempts: 0, updatedAt: now() };
         this.state.requests[repaymentId] = r;
       }
       this.sms(
-        customer.phoneId,
+        r.phoneId,
         `NixCredo: ${customer.shopLabel} says you paid ${formatRand(p.amountCents)} cash on ${iouReq.refCode}, ref ${r.refCode}. ` +
           `Still owed after this: ${formatRand(after)}. Reply YES ${r.refCode} <PIN> or NO ${r.refCode} <PIN>.`,
       );
@@ -333,7 +349,8 @@ export class Gateway {
       if (typeof text !== "string" || text.length === 0 || text.length > 160) {
         throw new GatewayError(400, "INVALID_REQUEST", '"body" must be an SMS text of 1 to 160 characters.');
       }
-      this.deliver(phoneId, "out", text);
+      // The phone's own message is kept with its PIN masked: the inbox is readable without a login.
+      this.deliver(phoneId, "out", maskPin(text));
       const reply = await this.handle(phoneId, text.trim().replace(/\s+/g, " ").toUpperCase());
       this.sms(phoneId, reply);
       for (const f of this.followUps.splice(0)) this.sms(f.phoneId, f.body);
@@ -381,7 +398,8 @@ export class Gateway {
     const r = this.findByCode(kind, refCode);
     if (!r) return `We could not find ref ${refCode}. Check the code in the shop's SMS.`;
     const customer = this.state.customers[r.customerRef];
-    if (!customer || customer.phoneId !== phoneId) return "This reference is not for this phone.";
+    // Bound to the phone the SMS went to, and that phone must still be the customer's.
+    if (!customer || r.phoneId !== phoneId || customer.phoneId !== phoneId) return "This reference is not for this phone.";
     if (r.state === "locked") return "Too many wrong PINs. Ask the shop to send it again.";
     const retryableFailure = r.state === "failed" && r.code !== undefined && RETRYABLE_RELAY_CODES.has(r.code);
     if (r.state !== "sms_sent" && !retryableFailure) return "This reference is already answered.";
@@ -411,6 +429,25 @@ export class Gateway {
     }
   }
 
+  /**
+   * After a refused or uncertain relay: is this reply already on chain? A relay that mined but timed out
+   * comes back CHAIN_ERROR or RELAYER_UNAVAILABLE, and its retry (or a direct refusal) is WRONG_STATE.
+   */
+  private async alreadyOnChain(r: GatewayRequest, yes: boolean, result: RelayResult): Promise<boolean> {
+    if (result.body.ok || !["WRONG_STATE", "CHAIN_ERROR", "RELAYER_UNAVAILABLE"].includes(result.body.code)) return false;
+    try {
+      if (r.kind === "iou") {
+        const iou = await this.reader.getIOU(r.iouId);
+        // Accepted IOUs are Active, or Settled once paid; a rejection leaves it Rejected.
+        return iou !== null && (yes ? iou.status === 2 || iou.status === 3 : iou.status === 4);
+      }
+      const p = await this.reader.getRepayment(r.id);
+      return p !== null && p.status === (yes ? 2 : 3); // Confirmed : Rejected
+    } catch {
+      return false;
+    }
+  }
+
   private failed(r: GatewayRequest, result: RelayResult): string {
     const code = result.body.ok ? "CHAIN_ERROR" : result.body.code;
     this.setState(r, "failed", code);
@@ -426,7 +463,7 @@ export class Gateway {
     const result = accept
       ? await this.signAndRelay("Acknowledgement", "acknowledgeIOU", { iouId: r.iouId, amountCents: iou.amountCents.toString(), ackType: ack, respondedAt }, r)
       : await this.signAndRelay("IOURejection", "rejectIOU", { iouId: r.iouId, ackType: ack, respondedAt }, r);
-    if (!result.body.ok) return this.failed(r, result);
+    if (!result.body.ok && !(await this.alreadyOnChain(r, accept, result))) return this.failed(r, result);
     this.setState(r, "recorded");
     return accept
       ? `Thank you. IOU ${r.refCode} for ${formatRand(iou.amountCents)} is recorded.`
@@ -445,7 +482,7 @@ export class Gateway {
           r,
         )
       : await this.signAndRelay("RepaymentRejection", "rejectRepayment", { repaymentId: r.id, iouId: r.iouId, ackType: ack, respondedAt }, r);
-    if (!result.body.ok) return this.failed(r, result);
+    if (!result.body.ok && !(await this.alreadyOnChain(r, yes, result))) return this.failed(r, result);
     this.setState(r, "recorded");
     const iouCode = this.state.requests[r.iouId]?.refCode ?? "";
     if (!yes) return `Payment ${r.refCode} is declined. What you owe on ${iouCode} has not changed.`;
@@ -455,8 +492,7 @@ export class Gateway {
       const iou = await this.reader.getIOU(r.iouId);
       const outstanding = await this.reader.getOutstandingBalance(r.iouId);
       if (iou && iou.status === 3) {
-        const customer = this.state.customers[r.customerRef];
-        if (customer) this.followUps.push({ phoneId: customer.phoneId, body: `NixCredo: ${iouCode} is paid in full and closed.` });
+        this.followUps.push({ phoneId: r.phoneId, body: `NixCredo: ${iouCode} is paid in full and closed.` });
       }
       return `${recorded} Still owed: ${formatRand(outstanding)}.`;
     } catch {

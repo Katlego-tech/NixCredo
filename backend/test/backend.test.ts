@@ -383,3 +383,87 @@ describe("7. /health", () => {
     expect(h.json).toEqual({ ok: true, chainId: 31337, contractAddress: world.config.contractAddress, relayerFunded: true });
   });
 });
+
+// ------------------------------------------------------------------ 8. review fixes
+
+describe("8. review fixes", () => {
+  it("test_relink_refused_while_request_open", async () => {
+    const customerRef = await customerOn("sim-1");
+    const iouId = await relayIOU("50000", customerRef);
+    const { refCode } = (await post("/gateway/iou-requests", { iouId })).json;
+
+    const relink = await post("/gateway/customers", { customerRef, phoneId: "sim-2" });
+    expect(relink.status).toBe(409);
+    expect(relink.json).toEqual({ ok: false, code: "WRONG_STATE", message: "This customer has a request waiting for an answer." });
+
+    // The link and the PIN are unchanged: sim-1 can still answer.
+    expect(await sms("sim-1", `ACCEPT ${refCode} ${PIN}`)).toMatch(/is recorded\.$/);
+  });
+
+  it("test_request_stays_bound_to_original_phone", async () => {
+    const customerRef = await customerOn("sim-1");
+    const iouId = await relayIOU("50000", customerRef);
+    const { refCode } = (await post("/gateway/iou-requests", { iouId })).json;
+    for (const wrong of ["1111", "2222", "3333"]) await sms("sim-1", `ACCEPT ${refCode} ${wrong}`);
+    expect((await get(`/gateway/requests?id=${iouId}`)).json.state).toBe("locked");
+
+    // Nothing is open any more, so the relink is allowed; the customer sets a PIN on sim-2.
+    expect((await post("/gateway/customers", { customerRef, phoneId: "sim-2" })).status).toBe(200);
+    await sms("sim-2", "PIN 5555");
+
+    // The old code was sent to sim-1 and stays bound to it.
+    expect(await sms("sim-2", `ACCEPT ${refCode} 5555`)).toBe("This reference is not for this phone.");
+    expect((await chainIOU(iouId)).status).toBe(1);
+
+    // A request sent after the relink goes to sim-2 and works only there.
+    const fresh = (await post("/gateway/iou-requests", { iouId })).json.refCode as string;
+    expect(await sms("sim-1", `ACCEPT ${fresh} ${PIN}`)).toBe("This reference is not for this phone.");
+    expect(await sms("sim-2", `ACCEPT ${fresh} 5555`)).toMatch(/is recorded\.$/);
+  });
+
+  it("test_reply_marked_recorded_when_chain_already_has_it", async () => {
+    // Seam for "the gateway's relay mined but timed out": its signed message reaches the chain
+    // before the gateway relays, so the gateway's own relay is refused with WRONG_STATE.
+    const gatewaySigner = privateKeyToAccount(world.gatewayKey);
+    const customerRef = await customerOn("sim-1");
+    const iouId = await relayIOU("50000", customerRef);
+    const { refCode } = (await post("/gateway/iou-requests", { iouId })).json;
+    const ack = await signed(world, gatewaySigner, "Acknowledgement", { iouId, amountCents: "50000", ackType: "1", respondedAt: String(nowSec()) });
+    expect((await post("/relay", { action: "acknowledgeIOU", ...ack })).json.status).toBe("verified");
+
+    expect(await sms("sim-1", `ACCEPT ${refCode} ${PIN}`)).toBe(`Thank you. IOU ${refCode} for R500.00 is recorded.`);
+    expect((await get(`/gateway/requests?id=${iouId}`)).json).toMatchObject({ state: "recorded" });
+
+    // Same for the final repayment: recorded, the normal reply, and the Settled SMS.
+    const rep = await relayRepayment(iouId, "50000");
+    const code = (await post("/gateway/repayment-requests", { repaymentId: rep.repaymentId })).json.refCode as string;
+    const conf = await signed(world, gatewaySigner, "RepaymentConfirmation", {
+      repaymentId: rep.repaymentId, iouId, amountCents: "50000", ackType: "1", respondedAt: String(nowSec()),
+    });
+    expect((await post("/relay", { action: "confirmRepayment", ...conf })).json.status).toBe("verified");
+
+    expect(await sms("sim-1", `YES ${code} ${PIN}`)).toBe(`Thank you. Payment ${code} of R500.00 on ${refCode} is recorded. Still owed: R0.00.`);
+    expect((await get(`/gateway/requests?id=${rep.repaymentId}`)).json).toMatchObject({ state: "recorded" });
+    expect(await lastIn("sim-1")).toBe(`NixCredo: ${refCode} is paid in full and closed.`);
+  });
+
+  it("test_inbound_pin_is_masked_in_inbox_and_state", async () => {
+    const customerRef = await customerOn("sim-1"); // sends "PIN 4821"
+    const iouId = await relayIOU("50000", customerRef);
+    const { refCode } = (await post("/gateway/iou-requests", { iouId })).json;
+    await sms("sim-1", ` accept  ${refCode} ${PIN} `);
+    await sms("sim-1", "hello 4821"); // not a command: stored as it is
+
+    const sent = (await inbox("sim-1")).filter((m) => m.direction === "out").map((m) => m.body);
+    expect(sent).toContain("PIN ****");
+    expect(sent).toContain(` accept  ${refCode} **** `);
+    const state = JSON.parse(readFileSync(path.join(svc.dataDir, "gateway.json"), "utf8"));
+    const stored = Object.values(state.inboxes as Record<string, { direction: string; body: string }[]>)
+      .flat()
+      .filter((m) => m.direction === "out")
+      .map((m) => m.body);
+    // Every message a phone sent (inbox response and gateway.json), across all tests, has no PIN in it.
+    for (const body of [...sent, ...stored].filter((b) => b !== "hello 4821")) expect(body).not.toContain(PIN);
+    expect(stored).toContain("hello 4821");
+  });
+});
