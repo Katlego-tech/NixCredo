@@ -1,4 +1,7 @@
-// Client for the SMS simulator gateway (shared/interface.md §5). Phones are simulated; no real numbers.
+// SMS simulator gateway calls (shared/interface.md §5), built on api.ts `request`.
+// Phones are simulated; no real numbers are sent or stored.
+import { request, ServiceError } from "./api";
+
 export interface Phone {
   phoneId: string;
   label: string;
@@ -21,91 +24,43 @@ export interface RequestStatus {
   code?: string;
 }
 
-/** The gateway could not be reached, or answered with something that is not its API. */
-export class GatewayUnavailable extends Error {
-  constructor() {
-    super("The SMS service is not answering.");
-  }
-}
-/** The gateway answered and refused the call (e.g. a reply longer than 160 characters). */
-export class GatewayRefused extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
+/** A reply that is not the gateway's shape is treated like an unreachable service. */
+function shaped<T>(data: T, ok: boolean): T {
+  if (!ok)
+    throw new ServiceError(
+      "NETWORK",
+      "The service returned an unreadable reply.",
+    );
+  return data;
 }
 
-export function createGatewayClient(
-  baseUrl: string,
-  fetchImpl: typeof fetch = (...a) => fetch(...a),
-) {
-  const base = baseUrl.replace(/\/+$/, "");
-  async function call<T>(
-    path: string,
-    init: RequestInit = {},
-    check: (j: Record<string, unknown>) => boolean,
-  ): Promise<T> {
-    let res: Response;
-    let json: unknown;
-    try {
-      res = await fetchImpl(base + path, init);
-      json = await res.json();
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") throw e;
-      throw new GatewayUnavailable();
-    }
-    const j = (json ?? {}) as Record<string, unknown>;
-    if (!res.ok) {
-      if (typeof j.code === "string" && typeof j.message === "string")
-        throw new GatewayRefused(res.status, j.code, j.message);
-      throw new GatewayUnavailable();
-    }
-    if (!check(j)) throw new GatewayUnavailable();
-    return j as T;
-  }
-  return {
-    async phones(signal?: AbortSignal): Promise<Phone[]> {
-      const r = await call<{ phones: Phone[] }>(
-        "/gateway/phones",
-        { signal },
-        (j) => Array.isArray(j.phones),
-      );
-      return r.phones;
-    },
-    async inbox(phoneId: string, signal?: AbortSignal): Promise<SmsMessage[]> {
-      const r = await call<{ messages: SmsMessage[] }>(
-        `/gateway/inbox/${encodeURIComponent(phoneId)}`,
-        { signal },
-        (j) => Array.isArray(j.messages),
-      );
-      return r.messages;
-    },
-    /** Sends an SMS from the simulated phone; resolves to the gateway's reply text. */
-    async send(phoneId: string, body: string): Promise<string> {
-      const r = await call<{ ok: true; reply: string }>(
-        "/gateway/sms/inbound",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ phoneId, body }),
-        },
-        (j) => j.ok === true && typeof j.reply === "string",
-      );
-      return r.reply;
-    },
-    async request(id: string, signal?: AbortSignal): Promise<RequestStatus> {
-      return call<RequestStatus>(
-        `/gateway/requests?id=${encodeURIComponent(id)}`,
-        { signal },
-        (j) => typeof j.state === "string",
-      );
-    },
-  };
-}
-export type GatewayClient = ReturnType<typeof createGatewayClient>;
+export const gateway = {
+  async phones(): Promise<Phone[]> {
+    const r = await request<{ phones?: Phone[] }>("/gateway/phones");
+    return shaped(r.phones as Phone[], Array.isArray(r?.phones));
+  },
+  async inbox(phoneId: string): Promise<SmsMessage[]> {
+    const r = await request<{ messages?: SmsMessage[] }>(
+      `/gateway/inbox/${encodeURIComponent(phoneId)}`,
+    );
+    return shaped(r.messages as SmsMessage[], Array.isArray(r?.messages));
+  },
+  /** Sends an SMS from the simulated phone; resolves to the gateway's reply text. */
+  async send(phoneId: string, body: string): Promise<string> {
+    const r = await request<{ ok?: boolean; reply?: string }>(
+      "/gateway/sms/inbound",
+      { phoneId, body },
+    );
+    return shaped(r.reply as string, typeof r?.reply === "string");
+  },
+  async request(id: string): Promise<RequestStatus> {
+    const r = await request<RequestStatus>(
+      `/gateway/requests?id=${encodeURIComponent(id)}`,
+    );
+    return shaped(r, typeof r?.state === "string");
+  },
+};
+export type GatewayClient = typeof gateway;
 
 export interface QuickReply {
   /** Button text, e.g. "ACCEPT SC1042". */

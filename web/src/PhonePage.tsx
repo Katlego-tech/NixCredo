@@ -7,9 +7,9 @@ import {
 } from "react";
 import { MessageSquare, Send, WifiOff } from "lucide-react";
 import { config } from "./config";
+import { ServiceError } from "./api";
 import {
-  createGatewayClient,
-  GatewayRefused,
+  gateway,
   latestQuickReplies,
   type GatewayClient,
   type Phone,
@@ -20,7 +20,6 @@ import "./phone.css";
 const POLL_MS = 2000;
 const PHONE_KEY = "nixcredo-phone";
 const MAX_SMS = 160;
-const defaultClient = createGatewayClient(config.backendUrl);
 
 function remembered(): string | null {
   try {
@@ -42,7 +41,8 @@ const time = (at: number) =>
     minute: "2-digit",
   });
 
-/** Runs `tick` every POLL_MS while the tab is visible, never two at once. */
+/** Runs `tick` every POLL_MS while the tab is visible, never two at once. The signal marks a
+ * result as stale (phone changed or page left) so it is dropped. */
 function usePoll(
   tick: (signal: AbortSignal) => Promise<void>,
   enabled: boolean,
@@ -89,11 +89,7 @@ function usePoll(
   return useCallback(() => now.current(), []);
 }
 
-export function PhonePage({
-  client = defaultClient,
-}: {
-  client?: GatewayClient;
-}) {
+export function PhonePage({ client = gateway }: { client?: GatewayClient }) {
   const [phones, setPhones] = useState<Phone[] | null>(null);
   const [phoneId, setPhoneId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SmsMessage[] | null>(null);
@@ -109,7 +105,8 @@ export function PhonePage({
   const loadPhones = useCallback(
     async (signal: AbortSignal) => {
       try {
-        const list = await client.phones(signal);
+        const list = await client.phones();
+        if (signal.aborted) return;
         setPhones(list);
         setDown(false);
         const saved = remembered();
@@ -133,7 +130,7 @@ export function PhonePage({
     async (signal: AbortSignal) => {
       if (!phoneId) return;
       try {
-        const list = await client.inbox(phoneId, signal);
+        const list = await client.inbox(phoneId);
         if (signal.aborted) return;
         setDown(false);
         if (seen.current) {
@@ -187,7 +184,7 @@ export function PhonePage({
       await client.send(phoneId, body);
     } catch (err) {
       setSendError(
-        err instanceof GatewayRefused
+        err instanceof ServiceError && err.code !== "NETWORK"
           ? `Not sent. ${err.message}`
           : "Not sent. The SMS service is not answering. Type the reply again in a moment.",
       );

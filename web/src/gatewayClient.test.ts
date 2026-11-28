@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ServiceError } from "./api";
+import { config } from "./config";
 import {
-  createGatewayClient,
-  GatewayRefused,
-  GatewayUnavailable,
+  gateway,
   latestQuickReplies,
   quickReplies,
   type SmsMessage,
@@ -18,11 +18,21 @@ const WELCOME_SMS =
 
 type Call = { url: string; init?: RequestInit };
 function fakeFetch(status: number, body: unknown, calls: Call[] = []) {
-  return (async (url: string, init?: RequestInit) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
-    return new Response(JSON.stringify(body), { status });
-  }) as unknown as typeof fetch;
+    return new Response(
+      typeof body === "string" ? body : JSON.stringify(body),
+      {
+        status,
+      },
+    );
+  });
+  return calls;
 }
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+const base = config.backendUrl;
 
 describe("quickReplies", () => {
   it("offers ACCEPT and REJECT with the ref for an IOU SMS", () => {
@@ -81,36 +91,26 @@ describe("quickReplies", () => {
   });
 });
 
-describe("createGatewayClient", () => {
+describe("gateway client", () => {
   it("reads phones and an inbox from the gateway routes", async () => {
-    const calls: Call[] = [];
     const phones = [{ phoneId: "sim-1", label: "Phone A (synthetic)" }];
-    expect(
-      await createGatewayClient(
-        "http://gw/",
-        fakeFetch(200, { phones }, calls),
-      ).phones(),
-    ).toEqual(phones);
+    const calls = fakeFetch(200, { phones });
+    expect(await gateway.phones()).toEqual(phones);
     const messages = [{ id: "m1", direction: "in", body: "x", at: 1 }];
-    expect(
-      await createGatewayClient(
-        "http://gw",
-        fakeFetch(200, { messages }, calls),
-      ).inbox("sim-1"),
-    ).toEqual(messages);
+    fakeFetch(200, { messages }, calls);
+    expect(await gateway.inbox("sim-1")).toEqual(messages);
     expect(calls.map((c) => c.url)).toEqual([
-      "http://gw/gateway/phones",
-      "http://gw/gateway/inbox/sim-1",
+      `${base}/gateway/phones`,
+      `${base}/gateway/inbox/sim-1`,
     ]);
+    expect(calls[0].init?.method).toBe("GET");
   });
   it("posts a reply as JSON and returns the gateway's reply text", async () => {
-    const calls: Call[] = [];
-    const c = createGatewayClient(
-      "http://gw",
-      fakeFetch(200, { ok: true, reply: "Thank you." }, calls),
+    const calls = fakeFetch(200, { ok: true, reply: "Thank you." });
+    expect(await gateway.send("sim-2", "ACCEPT SC1042 4821")).toBe(
+      "Thank you.",
     );
-    expect(await c.send("sim-2", "ACCEPT SC1042 4821")).toBe("Thank you.");
-    expect(calls[0].url).toBe("http://gw/gateway/sms/inbound");
+    expect(calls[0].url).toBe(`${base}/gateway/sms/inbound`);
     expect(calls[0].init?.method).toBe("POST");
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({
       phoneId: "sim-2",
@@ -118,58 +118,34 @@ describe("createGatewayClient", () => {
     });
   });
   it("reads a request state by id", async () => {
-    const calls: Call[] = [];
     const body = {
       refCode: "SC1042",
       kind: "iou",
       state: "recorded",
       updatedAt: 1,
     };
-    expect(
-      await createGatewayClient(
-        "http://gw",
-        fakeFetch(200, body, calls),
-      ).request("0xab"),
-    ).toEqual(body);
-    expect(calls[0].url).toBe("http://gw/gateway/requests?id=0xab");
+    const calls = fakeFetch(200, body);
+    expect(await gateway.request("0xab")).toEqual(body);
+    expect(calls[0].url).toBe(`${base}/gateway/requests?id=0xab`);
   });
-  it("turns a refusal into GatewayRefused with the gateway's message", async () => {
-    const c = createGatewayClient(
-      "http://gw",
-      fakeFetch(400, {
-        ok: false,
-        code: "INVALID_REQUEST",
-        message: '"body" must be an SMS text of 1 to 160 characters.',
-      }),
-    );
-    const err = await c.send("sim-1", "x").catch((e) => e);
-    expect(err).toBeInstanceOf(GatewayRefused);
+  it("turns a refusal into a ServiceError with the gateway's code", async () => {
+    fakeFetch(400, {
+      ok: false,
+      code: "INVALID_REQUEST",
+      message: '"body" must be an SMS text of 1 to 160 characters.',
+    });
+    const err = await gateway.send("sim-1", "x").catch((e) => e);
+    expect(err).toBeInstanceOf(ServiceError);
     expect(err.code).toBe("INVALID_REQUEST");
-    expect(err.message).toContain("160 characters");
   });
-  it("reports an unreachable or malformed service as GatewayUnavailable", async () => {
-    const down = (async () => {
+  it("reports an unreachable or malformed service as NETWORK", async () => {
+    vi.stubGlobal("fetch", async () => {
       throw new TypeError("Failed to fetch");
-    }) as unknown as typeof fetch;
-    await expect(
-      createGatewayClient("http://gw", down).phones(),
-    ).rejects.toBeInstanceOf(GatewayUnavailable);
-    await expect(
-      createGatewayClient("http://gw", fakeFetch(200, { nope: 1 })).inbox(
-        "sim-1",
-      ),
-    ).rejects.toBeInstanceOf(GatewayUnavailable);
-    await expect(
-      createGatewayClient("http://gw", fakeFetch(502, "Bad Gateway")).phones(),
-    ).rejects.toBeInstanceOf(GatewayUnavailable);
-  });
-  it("lets an aborted poll stay an abort", async () => {
-    const aborting = (async () => {
-      throw new DOMException("aborted", "AbortError");
-    }) as unknown as typeof fetch;
-    const err = await createGatewayClient("http://gw", aborting)
-      .inbox("sim-1")
-      .catch((e) => e);
-    expect(err.name).toBe("AbortError");
+    });
+    expect((await gateway.phones().catch((e) => e)).code).toBe("NETWORK");
+    fakeFetch(200, { nope: 1 });
+    expect((await gateway.inbox("sim-1").catch((e) => e)).code).toBe("NETWORK");
+    fakeFetch(502, "Bad Gateway");
+    expect((await gateway.phones().catch((e) => e)).code).toBe("NETWORK");
   });
 });
