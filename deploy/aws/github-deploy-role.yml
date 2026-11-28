@@ -1,0 +1,140 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: NixCredo - IAM roles that let GitHub Actions deploy stack.yml through OIDC (deploy once by hand)
+
+Parameters:
+  OidcProviderArn:
+    Type: String
+    Default: arn:aws:iam::753176172735:oidc-provider/token.actions.githubusercontent.com
+    Description: The account's existing GitHub OIDC provider. This template does not create one.
+  Repo:
+    Type: String
+    Default: Katlego-tech/NixCredo
+  Environment:
+    Type: String
+    Default: aws-production
+    Description: GitHub environment whose jobs may assume the deploy role.
+  StackName:
+    Type: String
+    Default: nixcredo
+
+Resources:
+  # What CloudFormation uses to build stack.yml (buckets, EC2, IAM role, CloudFront, budget).
+  # It is broad on purpose; only CloudFormation can assume it, and only GitHubDeployRole can pass it.
+  CfnExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AdministratorAccess
+
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref OidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${Repo}:environment:${Environment}"
+      Policies:
+        - PolicyName: nixcredo-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Stack
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:GetTemplateSummary
+                Resource: !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}/*"
+              - Sid: ValidateTemplate
+                Effect: Allow
+                Action: cloudformation:ValidateTemplate
+                Resource: "*"
+              - Sid: PassExecutionRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CfnExecutionRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              # CloudFormation names the buckets <stack>-<logical id>-<suffix>, lowercased,
+              # for example nixcredo-sitebucket-abc123.
+              - Sid: Buckets
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub "arn:aws:s3:::${StackName}-sitebucket-*"
+                  - !Sub "arn:aws:s3:::${StackName}-sitebucket-*/*"
+                  - !Sub "arn:aws:s3:::${StackName}-artifactbucket-*"
+                  - !Sub "arn:aws:s3:::${StackName}-artifactbucket-*/*"
+              - Sid: Invalidate
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: "*"
+              - Sid: PrefixList
+                Effect: Allow
+                Action: ec2:DescribeManagedPrefixLists
+                Resource: "*"
+              - Sid: SsmRead
+                Effect: Allow
+                Action:
+                  - ssm:DescribeInstanceInformation
+                  - ssm:GetCommandInvocation
+                Resource: "*"
+              - Sid: SendCommandDocument
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript"
+              - Sid: SendCommandInstance
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource: !Sub "arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"
+                Condition:
+                  StringEquals:
+                    # Our own tag (stack.yml sets it on the backend instance), so this role cannot
+                    # run commands on any other instance in the account.
+                    ssm:resourceTag/nixcredo-stack: !Ref StackName
+              # Lists parameter names only, so the script can check the secrets exist.
+              # There is deliberately no ssm:GetParameter on /nixcredo/*.
+              - Sid: SecretsExist
+                Effect: Allow
+                Action: ssm:DescribeParameters
+                Resource: "*"
+              # CloudFormation resolves stack.yml's LatestAmi (an AWS public SSM parameter)
+              # with the caller's credentials.
+              - Sid: ResolvePublicAmiParameter
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}::parameter/aws/service/*"
+
+Outputs:
+  DeployRoleArn:
+    Value: !GetAtt GitHubDeployRole.Arn
+  CfnExecutionRoleArn:
+    Value: !GetAtt CfnExecutionRole.Arn

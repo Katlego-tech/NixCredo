@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy NixCredo to AWS: one CloudFormation stack (deploy/aws/stack.yml).
-# Run from the repo root.  Usage: scripts/deploy-aws.sh {secrets <env-file>|secrets --relayer <f> --gateway <f>|up|status|down}
+# Run from the repo root.  Usage: scripts/deploy-aws.sh {secrets <env-file>|secrets --relayer <f> --gateway <f>|up|status|down|bootstrap-ci}
 set -euo pipefail
 
 export AWS_REGION="${AWS_REGION:-eu-west-1}"
@@ -70,12 +70,13 @@ cmd_secrets() {
 }
 
 check_params() {
-  local name
-  for name in RELAYER_PRIVATE_KEY GATEWAY_PRIVATE_KEY; do
-    aws ssm get-parameter --name "/nixcredo/$name" --query Parameter.Name --output text >/dev/null 2>&1 \
-      || die "SSM parameter /nixcredo/$name is missing; run: $0 secrets backend/.env"
-    echo "found /nixcredo/$name"
-  done
+  # Names only: this works without permission to read the secret values.
+  local found
+  found=$(aws ssm describe-parameters \
+    --parameter-filters "Key=Name,Option=Equals,Values=/nixcredo/RELAYER_PRIVATE_KEY,/nixcredo/GATEWAY_PRIVATE_KEY" \
+    --query 'length(Parameters)' --output text)
+  [ "$found" = 2 ] || die "expected 2 SSM parameters (/nixcredo/RELAYER_PRIVATE_KEY, /nixcredo/GATEWAY_PRIVATE_KEY), found $found; run: $0 secrets ..."
+  echo "found /nixcredo/RELAYER_PRIVATE_KEY and /nixcredo/GATEWAY_PRIVATE_KEY"
 }
 
 deploy_stack() {
@@ -84,7 +85,10 @@ deploy_stack() {
     --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing \
     --query 'PrefixLists[0].PrefixListId' --output text)
   [ -n "$prefix_list" ] && [ "$prefix_list" != None ] || die "CloudFront prefix list not found"
+  local role_args=()
+  if [ -n "${CFN_ROLE_ARN:-}" ]; then role_args=(--role-arn "$CFN_ROLE_ARN"); fi
   aws cloudformation deploy --stack-name "$STACK" --template-file "$TEMPLATE" \
+    ${role_args[@]+"${role_args[@]}"} \
     --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
     --parameter-overrides "ArtifactKey=$key" "CloudFrontPrefixListId=$prefix_list" "BudgetEmail=${BUDGET_EMAIL:-}"
 }
@@ -220,10 +224,20 @@ cmd_down() {
   echo "stack $STACK deleted. The SSM parameters /nixcredo/* were NOT deleted."
 }
 
+cmd_bootstrap_ci() {
+  aws cloudformation deploy --stack-name "$STACK-github-deploy" \
+    --template-file deploy/aws/github-deploy-role.yml \
+    --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
+    --parameter-overrides "StackName=$STACK"
+  aws cloudformation describe-stacks --stack-name "$STACK-github-deploy" \
+    --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output text
+}
+
 case "${1:-}" in
   secrets) shift; cmd_secrets "$@" ;;
   up) cmd_up ;;
+  bootstrap-ci) cmd_bootstrap_ci ;;
   status) cmd_status ;;
   down) cmd_down ;;
-  *) echo "usage: $0 {secrets <env-file>|secrets --relayer <f> --gateway <f>|up|status|down}" >&2; exit 2 ;;
+  *) echo "usage: $0 {secrets <env-file>|secrets --relayer <f> --gateway <f>|up|status|down|bootstrap-ci}" >&2; exit 2 ;;
 esac
