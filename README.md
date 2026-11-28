@@ -17,7 +17,7 @@ This table is filled in during the day.
 
 ## Tests
 
-The contract tests are in [`contracts/test/`](contracts/test/) (Foundry): signature refusals, rule refusals, balance invariants, fuzz tests and access control. Run them with `forge test --root contracts` after cloning with `--recurse-submodules`. The backend's tests are in [`backend/test/`](backend/test/) (vitest, against a local anvil chain): `npm --prefix backend test`.
+The contract tests are in [`contracts/test/`](contracts/test/) (Foundry): signature refusals, rule refusals, balance invariants, fuzz tests and access control. Run them with `forge test --root contracts` after cloning with `--recurse-submodules`. The backend's tests are in `backend/test/` (vitest, against a local anvil chain): `npm --prefix backend test`.
 
 ## Access control
 
