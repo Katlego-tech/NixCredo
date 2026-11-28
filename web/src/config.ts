@@ -27,15 +27,15 @@ export function loadConfig(raw: Record<string, unknown>) {
   };
 }
 export const config = loadConfig(__SHARED_CONFIG__);
-export function signingDomain() {
-  if (!config.contractAddress)
+export function signingDomain(cfg: ReturnType<typeof loadConfig> = config) {
+  if (!cfg.contractAddress)
     throw new Error(
       "Agreement saving will be available when setup is complete.",
     );
   return {
     name: "NixCredo",
     version: "1",
-    chainId: config.chainId,
-    verifyingContract: config.contractAddress,
+    chainId: cfg.chainId,
+    verifyingContract: cfg.contractAddress,
   } as const;
 }
