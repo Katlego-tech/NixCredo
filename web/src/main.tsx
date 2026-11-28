@@ -24,6 +24,7 @@ import "@fontsource/geist-sans/600.css";
 import "@fontsource/geist-sans/700.css";
 import "@fontsource/geist-sans/900.css";
 import "@fontsource/geist-mono/400.css";
+import { PhonePage } from "./PhonePage";
 import { ReceiptPage } from "./ReceiptPage";
 import "./style.css";
 import { useBook, useQueueSync, needsSync } from "./useBook";
@@ -169,13 +170,7 @@ function App() {
             <Route path="/shop/customers/new" element={<AddCustomer />} />
             <Route path="/shop/iou/new" element={<NewAgreement />} />
             <Route path="/shop/iou/:iouId" element={<AgreementDetails />} />
-            <Route
-              path="/phone"
-              element={
-                <Unavailable
-                  title="SMS simulator"
-                  text="The SMS simulator is not included in this update."
-                />
+            <Route path="/phone" element={<PhonePage />} />
               }
             />
             <Route
