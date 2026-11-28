@@ -1,0 +1,25 @@
+# Secrets: names go in .env.example, values stay here
+.env
+.env.*
+!.env.example
+*.keystore
+
+# Dependencies and builds
+node_modules/
+.venv/
+__pycache__/
+dist/
+build/
+.next/
+
+# Foundry
+contracts/out/
+contracts/cache/
+contracts/broadcast/*/31337/
+
+# Local run data
+backend/data/
+
+# Machine files
+.DS_Store
+*.tsbuildinfo

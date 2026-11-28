@@ -1,0 +1,93 @@
+# NixCredo
+
+NixCredo is a credit record for informal retailers: the shop records an IOU and cash repayments, the customer acknowledges them from a basic phone, and a contract on Avalanche Fuji keeps the acknowledged record.
+
+Track 3, "ShopCredit", at the Team1 x OKX Mini Hackathon, Johannesburg, 28 November 2026.
+
+## Status
+
+| Item | State |
+|---|---|
+| Contract on Fuji | not deployed yet |
+| Live demo | not deployed yet |
+| Transactions | none yet |
+
+This table is filled in during the day.
+
+## The problem
+
+Spaza shops and other township retailers often sell on credit to customers they know. Customers repay when salaries or grants arrive. The evidence for this is mostly qualitative (see `docs/research.md`).
+
+Today the record is one person's notebook. In a study of Indian shops, about half of the surveyed owners kept any written record. Digital credit books exist, but they are single-party ledgers: the shopkeeper writes and the customer does not sign.
+
+Industry estimates put South Africa at about 150,000 spaza shops in an informal retail market of about R157 billion. These are estimates, not a census. We found no national figure for how much credit is given or lost.
+
+## What NixCredo does
+
+The merchant records an IOU and cash repayments in a web app that keeps working offline. The customer acknowledges each record by SMS on any phone. No wallet and no smartphone are needed.
+
+Today the SMS channel is an on-screen simulator. A relayer pays the test AVAX fees. The contract on Fuji keeps the acknowledged record and closes the IOU when it is fully repaid. There is no interest and no late fee by design.
+
+Cash is not observed by the chain. The record shows what both sides acknowledged.
+
+## How it meets the track requirements
+
+| Requirement | How NixCredo does it | State |
+|---|---|---|
+| Create an IOU | The merchant signs the IOU on the device and the contract checks the signature. | planned |
+| Record the customer's acknowledgement | The customer replies by SMS (simulated). The gateway submits the acknowledgement. | planned |
+| Accept partial repayments | The merchant records cash repayments, the customer confirms, the contract tracks the balance and rejects overpayment. | planned |
+| Close when settled | The contract closes the IOU automatically on the final repayment. | planned |
+| Deployed on Fuji (chain ID 43113) | Foundry deploy script to Fuji. | planned |
+| Real transactions | The demo shows the Fuji transactions in the explorer. | planned |
+
+## Why blockchain
+
+- No single party can rewrite the record. The merchant signs it and the customer acknowledges it, so neither the shop nor an app vendor can change or delete it alone.
+- Dates matter. Under the Prescription Act, a debt for goods sold lapses after three years, and an acknowledgement or part-payment by the customer restarts the clock (research findings 10 and 11; not legal advice). The chain gives each acknowledgement and part-payment a date.
+- Customers need no wallet and no smartphone. The relayer pays the fees and the customer uses SMS.
+- What the chain cannot do: it cannot observe cash. Today's acknowledgement also trusts a gateway. A hosted database with SMS confirmation could give some of the same benefit; our advantage is a record that neither side can alter alone (research finding 20).
+
+## Repository layout
+
+- `contracts/`: Solidity contracts, tests and deploy scripts (Foundry).
+- `backend/`: relayer and SMS-simulator gateway.
+- `web/`: merchant app, basic-phone simulator and receipt page.
+- `shared/`: the contract between the parts, and `config.example.json`.
+- `docs/`: concept, design, research and event notes.
+
+## How to run
+
+Contracts (Foundry, `evm_version = "cancun"`):
+
+```
+git clone --recurse-submodules <repository>
+cd contracts
+forge build
+forge test
+```
+
+Backend and web: to be added.
+
+## Built before and during the event
+
+- Everything in this repository was written during the event on 2026-11-28.
+- Research and planning notes were prepared the same morning.
+- AI coding assistants (Claude and Codex) were used.
+- Third-party code: OpenZeppelin Contracts (MIT) and Foundry's forge-std.
+
+## Limits
+
+- Test network only. No real funds.
+- SMS is simulated. No real phone numbers are used.
+- Acknowledgements trust the gateway.
+- No personal data on-chain.
+
+## Team
+
+- Katlego (`Katlego-tech`): contracts and backend.
+- Kamo: web app.
+
+## Licence
+
+Apache 2.0. See `LICENSE`.
