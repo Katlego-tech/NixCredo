@@ -8,7 +8,11 @@ Parameters:
     Description: The account's existing GitHub OIDC provider. This template does not create one.
   Repo:
     Type: String
-    Default: Katlego-tech/NixCredo
+    # This repository uses GitHub's immutable OIDC subject, which names the owner and repo by
+    # their numeric ids (gh api repos/Katlego-tech/NixCredo/actions/oidc/customization/sub).
+    # The plain "Katlego-tech/NixCredo" form is refused with "Not authorized to perform
+    # sts:AssumeRoleWithWebIdentity".
+    Default: Katlego-tech@115792195/NixCredo@1475373324
   Environment:
     Type: String
     Default: aws-production
