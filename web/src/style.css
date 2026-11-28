@@ -698,6 +698,10 @@ h1:focus {
 .money {
   font-variant-numeric: tabular-nums;
 }
+.money.muted {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
 .record-table {
   width: 100%;
   border-collapse: collapse;
