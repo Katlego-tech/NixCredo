@@ -1,0 +1,395 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: NixCredo - static web on S3 + CloudFront, backend on one EC2 instance behind CloudFront
+
+Parameters:
+  ArtifactKey:
+    Type: String
+    Default: none
+    Description: S3 key of the backend tarball in the artifact bucket, or "none" before the first upload.
+  InstanceType:
+    Type: String
+    Default: t4g.small
+  LatestAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+  NodeVersion:
+    Type: String
+    Default: 24.11.1
+  CloudFrontPrefixListId:
+    Type: String
+    Description: Id of com.amazonaws.global.cloudfront.origin-facing (the deploy script looks it up).
+  BudgetEmail:
+    Type: String
+    Default: ""
+    Description: Optional. If set, a 5 USD monthly cost budget alerts this address.
+
+Conditions:
+  HasBudgetEmail: !Not [!Equals [!Ref BudgetEmail, ""]]
+
+Resources:
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  # The update script reads its default key from here, so a new ArtifactKey does not
+  # change the instance's UserData (which would stop/replace the instance).
+  ArtifactKeyParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /nixcredo/artifact-key
+      Type: String
+      Value: !Ref ArtifactKey
+
+  CostBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasBudgetEmail
+    Properties:
+      Budget:
+        BudgetName: !Sub "${AWS::StackName}-monthly"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 5
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+
+  OriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-site-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+
+  BackendSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: NixCredo backend, port 8787 from CloudFront only
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8787
+          ToPort: 8787
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+          Description: CloudFront origin-facing
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: nixcredo-backend
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/nixcredo/*"
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${ArtifactBucket.Arn}/*"
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref InstanceRole
+
+  BackendInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmi
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds:
+        - !GetAtt BackendSecurityGroup.GroupId
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 16
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-backend"
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          exec > >(tee -a /var/log/nixcredo-bootstrap.log) 2>&1
+
+          # Node from the official tarball, checked against the release's SHASUMS256.txt.
+          work=$(mktemp -d)
+          cd "$work"
+          base="https://nodejs.org/dist/v${NodeVersion}"
+          file="node-v${NodeVersion}-linux-arm64.tar.xz"
+          curl -fsSLO "$base/$file"
+          curl -fsSLO "$base/SHASUMS256.txt"
+          grep " $file\$" SHASUMS256.txt | sha256sum -c -
+          mkdir -p /opt/node
+          tar -xJf "$file" -C /opt/node --strip-components=1
+          cd /
+          rm -rf "$work"
+
+          id nixcredo >/dev/null 2>&1 || useradd --system --home-dir /var/lib/nixcredo --shell /sbin/nologin nixcredo
+          mkdir -p /opt/nixcredo/releases
+
+          cat > /usr/local/bin/nixcredo-update <<'UPDATE_EOF'
+          #!/bin/bash
+          set -euo pipefail
+          export PATH=/opt/node/bin:/usr/local/bin:/usr/bin
+          export HOME=/root
+          region=${AWS::Region}
+          bucket=${ArtifactBucket}
+          key=${!1:-}
+          if [ -z "$key" ]; then
+            key=$(aws ssm get-parameter --region "$region" --name /nixcredo/artifact-key --query Parameter.Value --output text)
+          fi
+          if [ "$key" = "none" ]; then
+            echo "artifact key is none; nothing to deploy yet"
+            exit 0
+          fi
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          aws s3 cp --region "$region" "s3://$bucket/$key" "$tmp/backend.tar.gz"
+          rel=/opt/nixcredo/releases/$(date -u +%Y%m%dT%H%M%SZ)
+          mkdir -p "$rel"
+          tar -xzf "$tmp/backend.tar.gz" -C "$rel"
+          # tsx is a devDependency and "npm start" runs tsx, so dev dependencies are installed too.
+          (cd "$rel/backend" && npm ci --no-audit --no-fund)
+          ln -sfn "$rel" /opt/nixcredo/current.new
+          mv -T /opt/nixcredo/current.new /opt/nixcredo/current
+          systemctl restart nixcredo
+          # keep the three newest releases
+          ls -1dt /opt/nixcredo/releases/* | tail -n +4 | xargs -r rm -rf
+          echo "deployed $key to $rel"
+          UPDATE_EOF
+          chmod 0755 /usr/local/bin/nixcredo-update
+
+          cat > /usr/local/bin/nixcredo-env <<'ENV_EOF'
+          #!/bin/bash
+          # Runs as root before the service starts. Secret values are never printed.
+          set -euo pipefail
+          umask 077
+          region=${AWS::Region}
+          mkdir -p /run/nixcredo
+          out=/run/nixcredo/env.tmp
+          : > "$out"
+          for name in RELAYER_PRIVATE_KEY GATEWAY_PRIVATE_KEY; do
+            value=$(aws ssm get-parameters --region "$region" --with-decryption --names "/nixcredo/$name" --query 'Parameters[0].Value' --output text)
+            if [ -z "$value" ] || [ "$value" = "None" ]; then
+              echo "missing SSM parameter /nixcredo/$name" >&2
+              exit 1
+            fi
+            printf '%s=%s\n' "$name" "$value" >> "$out"
+          done
+          chown root:root "$out"
+          chmod 0600 "$out"
+          mv "$out" /run/nixcredo/env
+          ENV_EOF
+          chmod 0755 /usr/local/bin/nixcredo-env
+
+          cat > /etc/systemd/system/nixcredo.service <<'UNIT_EOF'
+          [Unit]
+          Description=NixCredo relayer and gateway
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          User=nixcredo
+          ExecStartPre=+/usr/local/bin/nixcredo-env
+          EnvironmentFile=-/run/nixcredo/env
+          Environment=PORT=8787 DATA_DIR=/var/lib/nixcredo CONFIG_PATH=/opt/nixcredo/current/shared/config.aws.json NODE_ENV=production HOME=/var/lib/nixcredo PATH=/opt/node/bin:/usr/bin
+          StateDirectory=nixcredo
+          RuntimeDirectory=nixcredo
+          RuntimeDirectoryPreserve=yes
+          WorkingDirectory=/opt/nixcredo/current/backend
+          ExecStart=/opt/node/bin/npm start
+          Restart=always
+          RestartSec=5
+          NoNewPrivileges=true
+          ProtectSystem=strict
+          ReadWritePaths=/var/lib/nixcredo
+          PrivateTmp=true
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT_EOF
+
+          systemctl daemon-reload
+          # Enabled now; started by nixcredo-update once there is code to run.
+          systemctl enable nixcredo
+          /usr/local/bin/nixcredo-update
+
+  SpaRewriteFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub "${AWS::StackName}-spa-rewrite"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Serve index.html for paths without a file extension
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var last = request.uri.split('/').pop();
+          if (last.indexOf('.') === -1) {
+            request.uri = '/index.html';
+          }
+          return request;
+        }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "${AWS::StackName}"
+        PriceClass: PriceClass_100
+        HttpVersion: http2and3
+        DefaultRootObject: index.html
+        Origins:
+          - Id: site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt OriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - Id: backend
+            DomainName: !GetAtt BackendInstance.PublicDnsName
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+              HTTPPort: 8787
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          AllowedMethods: [GET, HEAD]
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt SpaRewriteFunction.FunctionARN
+        CacheBehaviors:
+          - PathPattern: /relay
+            TargetOriginId: backend
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+          - PathPattern: /gateway/*
+            TargetOriginId: backend
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+          - PathPattern: /health
+            TargetOriginId: backend
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+          - PathPattern: /sw.js
+            TargetOriginId: site
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          - PathPattern: /index.html
+            TargetOriginId: site
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          - PathPattern: /manifest.webmanifest
+            TargetOriginId: site
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+
+Outputs:
+  SiteUrl:
+    Value: !Sub "https://${Distribution.DomainName}"
+  DistributionId:
+    Value: !Ref Distribution
+  SiteBucketName:
+    Value: !Ref SiteBucket
+  ArtifactBucketName:
+    Value: !Ref ArtifactBucket
+  InstanceId:
+    Value: !Ref BackendInstance
