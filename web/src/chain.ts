@@ -1,4 +1,4 @@
-import { createPublicClient, http, type Abi, type Hex } from "viem";
+﻿import { createPublicClient, http, type Abi, type Hex } from "viem";
 import { avalancheFuji } from "viem/chains";
 import sharedAbi from "../../shared/abi/NixCredo.json";
 import { config } from "./config";
@@ -56,7 +56,26 @@ export async function readRepayment(repaymentId: Hex) {
 }
 export async function refreshSnapshot(iouId: Hex) {
   const record = await readIOU(iouId);
+  const repaymentIds = (await chain.readContract({
+    address: config.contractAddress!,
+    abi,
+    functionName: "getRepaymentIds",
+    args: [iouId],
+  })) as Hex[];
+  const repayments = await Promise.all(
+    repaymentIds.map(async (repaymentId) => {
+      const payment = await readRepayment(repaymentId);
+      return {
+        repaymentId,
+        amountCents: String(payment.amountCents),
+        receivedAt: String(payment.receivedAt),
+        respondedAt: String(payment.respondedAt),
+        status: Number(payment.status),
+      };
+    }),
+  );
   const snapshot: Snapshot = {
+    repayments,
     iouId,
     amountCents: String(record.amountCents),
     repaidCents: String(record.repaidCents),

@@ -1,29 +1,30 @@
-# NixCredo web
+﻿# NixCredo web
 
-React + TypeScript + Vite PWA. Run from `web/`:
+Responsive React + TypeScript PWA for the merchant credit book.
+
+Run from `web/`:
 
 ```
 npm ci
 npm run dev
 ```
 
-Open http://localhost:5173/shop. Production: `npm run build`, then serve `dist/` with SPA fallback to `index.html` over HTTPS (localhost also supports service workers).
+Open http://localhost:5173/shop. The public deployment configuration is read from `../shared/config.json` during startup/build. Set `VITE_BACKEND_URL` in an uncommitted `web/.env.local` to use a backend on another computer, then restart Vite. Never put service keys in frontend configuration.
 
-Checks: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
+## Implemented
 
-## Configuration
+- W1: Obsidian Red design tokens, persistent light/dark theme, responsive navigation, bundled Geist fonts, application-shell caching, configuration, frozen EIP-712 types, random IDs and integer rand conversion.
+- W2: merchant key in IndexedDB, exact signed queue payloads, ordered dependency-aware sync, retries/refusals and actual queue drawer.
+- W3: `/shop`, `/shop/customers/new`, `/shop/iou/new`, `/shop/iou/:iouId`.
 
-The build reads `../shared/config.json` when present and otherwise `../shared/config.example.json`. Rebuild after deployment configuration changes. `VITE_BACKEND_URL` in an uncommitted `web/.env.local` may override the backend URL. Only public configuration belongs here. The signing domain rejects absent and zero deployment values. No production records can be signed against placeholders.
+The dashboard reads local customers, agreements and last successful confirmed balances. Customer nicknames can be edited locally. New customers use the gateway phone list and actual linking endpoint. Agreements and cash repayments are signed once and saved locally before sync. Pending payments reserve repayment capacity without reducing the confirmed balance. Agreement details refresh deployed records and repayment history, keep a saved copy for offline use, and show settlement only when confirmed by the contract. Cancellations require confirmation and are also queued.
 
-## Current task: W1
+Customer linking requires the real gateway. Agreement and repayment saving can work offline after customers and the relevant accepted agreement have been loaded. Existing saved records survive reloads. Customer acceptance is never automatic. Connection status checks both browser connectivity and the actual service configuration.
 
-Foundation includes Obsidian Red themes, locally bundled Geist fonts, responsive shell, six route scaffolds, availability checks, PWA app-shell caching, exact frozen EIP-712 type definitions, secure random IDs and integer rand conversion. Dark mode defaults; theme preference survives reload.
+W4 (SMS simulator) and W5 (public receipt) are excluded by user request. Their existing routes show unavailable states; the receipt action does not claim verification.
 
-Scaffolds explicitly disable actions until the required integrations are implemented. Dashboard figures are unavailable rather than sample numbers. These are not completed merchant, gateway or receipt flows.
+## Verification status
 
-Remaining tasks: W2 persistent signing/queue; W5 direct contract receipt after K2; W3 merchant flows after W2/K3; W4 SMS after K4. No fake service is provided.
+W1 and W2 were checked before the user requested no further tests. W3 was written and pushed without running unit tests, TypeScript checks, lint, a build or browser checks, as requested. The latest W3 integration and responsive behavior are unverified. The backend was unavailable at localhost:8787 when last checked.
 
-## W2 offline data
-
-IndexedDB stores the merchant key, local customers and notes, exact signed queue payloads, and last successful balance reads. Retries never sign again. Sync checks real service health, submits in creation order, waits for accepted parent agreements and preserves refused records with plain reasons. Test coverage includes reopened storage, recovered signatures, simultaneous repayment limits and already_recorded responses.
-
+Available commands for later verification: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`. Production hosting needs HTTPS (or localhost) and SPA fallback to `index.html`.

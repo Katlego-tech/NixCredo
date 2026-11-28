@@ -1,5 +1,5 @@
-import { config } from "./config";
-import { backendAvailable, request, ServiceError } from "./api";
+﻿import { config } from "./config";
+import { backendAvailable, request, ServiceError, friendlyReason } from "./api";
 import { listQueue, openBook, notifyBook, type QueueRecord } from "./book";
 import { refreshSnapshot, readRepayment } from "./chain";
 const delays = [5000, 15000, 60000];
@@ -37,6 +37,7 @@ async function processQueue() {
         continue;
       }
       let parentStatus: number | undefined;
+      let confirmationReason: string | undefined;
       try {
         if (record.action !== "createIOU") {
           const parent = await refreshSnapshot(record.iouId);
@@ -120,7 +121,19 @@ async function processQueue() {
                     : "Waiting for customer";
           }
         }
-        record.reason = undefined;
+        if (record.state === "Waiting for customer" && record.refCode) {
+          const confirmation = await request<{ state: string; code?: string }>(
+            `/gateway/requests?id=${encodeURIComponent(record.id)}`,
+          );
+          if (confirmation.state === "locked")
+            confirmationReason =
+              "Customer confirmation is locked after incorrect replies.";
+          else if (confirmation.state === "failed") {
+            confirmationReason = friendlyReason(confirmation.code || "");
+            record.state = "Failed";
+          }
+        }
+        record.reason = confirmationReason;
         record.retryAt = 0;
         record.attempts = 0;
       } catch (error) {
