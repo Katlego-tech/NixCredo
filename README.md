@@ -9,11 +9,11 @@ Track 3, "ShopCredit", at the Team1 x OKX Mini Hackathon, Johannesburg, 28 Novem
 | Item | State |
 |---|---|
 | Contract on Fuji (chain 43113) | [`0x67efeFA2B3c3ca55804b53fF4B5DBe618b40c4BB`](https://testnet.snowtrace.io/address/0x67efeFA2B3c3ca55804b53fF4B5DBe618b40c4BB), deployed 2026-11-28 in [`0xcf0a60ca…`](https://testnet.snowtrace.io/tx/0xcf0a60caa9585e6396bdb466440b1c2b4d631eae0b55ff55265c1f5c4e49bb1e) |
-| Live demo | not deployed yet |
+| Live demo | runs locally (backend on :8787 against Fuji, web app on :5173); see "How to run". The full flow (R500 → R200 offline → R400 refused → R300 → Paid in full → receipt) passed twice on Fuji from a fresh browser |
 | Transactions | [`0x40756887…`](https://testnet.snowtrace.io/tx/0x407568872f134b033775999bdfeea0e1400cd069d346c299b5e1a8b079effb70) `createIOU` (synthetic R500.00 IOU); [`0x5e08ffe0…`](https://testnet.snowtrace.io/tx/0x5e08ffe0ddc65f53f962063cf3fcf7e405ce1eacc58eb9c41d6da26f456d1437) `acknowledgeIOU` (accepted through the gateway). Both sent by the relayer to the contract. |
 | Retired | [`0xDe374B9c20Ce731C8a69986e6A36889ee28415D6`](https://testnet.snowtrace.io/address/0xDe374B9c20Ce731C8a69986e6A36889ee28415D6), the first deployment earlier the same day, is a historical synthetic test only: its keys were exposed, so it is not the demo contract. |
 
-This table is filled in during the day.
+This table records the state at the end of the build on 2026-11-28.
 
 ## Tests
 
@@ -91,7 +91,16 @@ npm run smoke                  # the whole demo flow against the running backend
 
 Deploy and first records (Katlego's keys): `scripts/deploy-fuji.sh`, then `scripts/first-records.sh` (see `docs/setup.md` §2).
 
-Web app: see [`web/README.md`](web/README.md).
+Web app (merchant screens, SMS simulator, receipt page), with the backend running:
+
+```
+cd web
+npm ci
+npm run dev                    # http://localhost:5173/shop, /phone, /r/<iouId>
+npm test                       # unit tests (live Fuji tests: LIVE_FUJI=1 npx vitest run src/receipt.test.ts)
+```
+
+More in [`web/README.md`](web/README.md).
 
 ## Built before and during the event
 
@@ -110,7 +119,7 @@ Web app: see [`web/README.md`](web/README.md).
 ## Team
 
 - Katlego (`Katlego-tech`): contracts and backend.
-- Kamo: web app.
+- Kamo (`Kamogelo-Skhosana`): web app foundation, offline queue and merchant screens.
 
 Who takes which task, and how: [`docs/tasks.md`](docs/tasks.md).
 

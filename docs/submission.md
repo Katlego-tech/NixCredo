@@ -22,4 +22,4 @@ Do not submit `0xDe374B9c20Ce731C8a69986e6A36889ee28415D6`: it was the first dep
 
 ## Demo script (J1b)
 
-Kamo narrates; Katlego operates the phone page. Written by 14:45 from [design.md](design.md) §9.
+Kamo narrates; Katlego operates the phone page. The timed script is [demo-script.md](demo-script.md).
