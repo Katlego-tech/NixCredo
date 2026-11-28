@@ -71,38 +71,43 @@ Cash is not observed by the chain. The record shows what both sides acknowledged
 
 ## How to run
 
-Contracts (Foundry, `evm_version = "cancun"`):
+**Without running anything:** open the hosted copy at <https://d2u39xp7282ndg.cloudfront.net/shop> (merchant screens) and `/phone` (SMS simulator), or watch the [demo video](https://youtu.be/H6GAbzoj88U).
+
+**Prerequisites:** [Foundry](https://book.getfoundry.sh/getting-started/installation) (`forge`, `cast`, `anvil`), Node 24 or newer, and git. Every command below starts from the repository root.
 
 ```
-git clone --recurse-submodules <repository>
-cd contracts
-forge build
-forge test
+git clone --recurse-submodules https://github.com/Katlego-tech/NixCredo.git
+cd NixCredo
 ```
 
-Backend (relayer and SMS-simulator gateway; Node 24 or newer):
+### What runs without any keys
 
 ```
-cd backend
-npm install
-cp ../.env.example .env        # fill in the relayer and gateway keys and addresses; never commit it
-npm test                       # 32 tests against a local anvil chain
-npm start                      # http://localhost:8787, reads ../shared/config.json
-npm run smoke                  # the whole demo flow against the running backend
+forge build --root contracts && forge test --root contracts     # contract tests
+npm --prefix backend ci && npm --prefix backend test            # 32 backend tests on a local anvil chain (needs the forge build)
+npm --prefix web ci && npm --prefix web test                    # web unit tests
+npm --prefix web run dev                                        # http://localhost:5173
 ```
 
-Deploy and first records (Katlego's keys): `scripts/deploy-fuji.sh`, then `scripts/first-records.sh` (see `docs/setup.md` §2).
+With only the web app running, the receipt page `/r/<iouId>` works, because it reads the contract on Fuji directly. Creating customers and records needs the backend.
 
-Web app (merchant screens, SMS simulator, receipt page), with the backend running:
+### Full local demo (backend + web app)
 
-```
-cd web
-npm ci
-npm run dev                    # http://localhost:5173/shop, /phone, /r/<iouId>
-npm test                       # unit tests (live Fuji tests: LIVE_FUJI=1 npx vitest run src/receipt.test.ts)
-```
+The backend starts only with keys that match `shared/config.json`: the relayer key must belong to `relayerAddress` and the gateway key to `gatewayAddress`, which is also the contract's gateway (`backend/src/config.ts`). The committed config points at our deployment, so to run the backend yourself, deploy your own copy of the contract first:
 
-More in [`web/README.md`](web/README.md).
+1. Create three Fuji wallets (deployer, relayer, gateway) and fund the deployer and the relayer from the [Fuji faucet](https://core.app/tools/testnet-faucet/). Steps in [`docs/setup.md`](docs/setup.md) §1–2.
+2. `cp .env.example backend/.env` and fill in the relayer and gateway keys and addresses. The file is ignored by git; never commit it.
+3. Import the deployer key into a Foundry keystore with `cast wallet import nixcredo-deployer --interactive` (it asks for the key and a password, so the key never goes on the command line), then run `scripts/deploy-fuji.sh`. It deploys the contract and rewrites `shared/config.json` and `shared/abi/NixCredo.json` with your addresses.
+4. Start both parts, each in its own terminal:
+
+   ```
+   npm --prefix backend start        # http://localhost:8787
+   npm --prefix web run dev          # http://localhost:5173/shop, /phone, /r/<iouId>
+   ```
+
+5. Optional: `npm --prefix backend run smoke` runs the whole demo flow against the running backend, and `scripts/first-records.sh` sends a first IOU and its acknowledgement.
+
+More in [`backend/README.md`](backend/README.md) and [`web/README.md`](web/README.md). The AWS deployment is described in [`deploy/aws/README.md`](deploy/aws/README.md).
 
 ## Built before and during the event
 
