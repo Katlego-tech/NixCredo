@@ -1,4 +1,4 @@
-﻿# NixCredo web
+# NixCredo web
 
 Responsive React + TypeScript PWA for the merchant credit book.
 

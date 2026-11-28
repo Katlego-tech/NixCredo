@@ -19,8 +19,8 @@ Contract: [`0x67efeFA2B3c3ca55804b53fF4B5DBe618b40c4BB`](https://testnet.snowtra
 | | "The customer gets an SMS and replies with a PIN." | In the simulator: reply `ACCEPT SC#### 4821` (the code from the SMS). | Shop: **"Verified on Avalanche"** |
 | 1:00–1:40 | "Now the shop's data drops. She takes R200 cash anyway." | Turn the shop phone's network off. Record cash R200.00. | **"Saved on this phone"**, Offline badge |
 | | "When the data comes back, the record goes through by itself, and the customer confirms the payment." | Network back on. Reply `YES #### 4821`. | "Sent" → SMS "Still owed after this: R300.00" → "Verified on Avalanche" |
-| 1:40–2:00 | "What if the shop records more than is owed?" | Record cash R400.00. | **"Failed: more than what is still owed (R300.00)"** |
-| | "The contract on Avalanche refused it, not just the app." | Open the entry's technical details. | `Overpayment` error from the contract |
+| 1:40–2:00 | "What if the shop records more than is owed?" | Record cash R400.00, Confirm. | Inline, before anything is signed or sent: **"More than what is still owed (R300.00 left)."** Nothing is saved. |
+| | "The app stops it first. The contract on Avalanche refuses it too: our Foundry tests and the Fuji smoke run show it rejecting an overpayment with `OVERPAYMENT`." | Close the dialog. | — |
 | 2:00–2:30 | "The last R300 closes the debt by itself." | Record R300.00; reply `YES #### 4821`. | Shop: **"Paid in full"**; phone: "…is paid in full and closed." |
 | 2:30–3:00 | "Anyone can check this without trusting us: the receipt page reads Avalanche directly." | Open `/r/<iouId>`, then the explorer tab: the contract and one of its transactions. | Amount, repaid, outstanding, who signed each entry and when |
 | | "Each acceptance and part-payment is dated, which matters for the three-year prescription period. The chain can't see cash, and today's SMS acceptance trusts our gateway; the record says so." | — | — |

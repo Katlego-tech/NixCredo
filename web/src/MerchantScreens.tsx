@@ -1,4 +1,4 @@
-﻿import {
+import {
   useEffect,
   useId,
   useRef,
@@ -36,10 +36,10 @@ import {
   type Customer,
   type RecordState,
 } from "./book";
-import { refreshSnapshot } from "./chain";
+import { lockedReason } from "./sync";
 function formError(error: unknown, fallback: string) {
   return error instanceof Error &&
-    /^(Enter |This amount |Wait for customer|Agreement saving)/.test(
+    /^(Enter |This amount |More than |Wait for customer|Agreement saving)/.test(
       error.message,
     )
     ? error.message
@@ -64,16 +64,28 @@ export function stateFor(
       ?.state || "Saved on this phone"
   );
 }
-export function outstanding(agreement: LocalAgreement, snapshot?: Snapshot) {
-  return snapshot && [3, 4, 5].includes(snapshot.status)
-    ? 0n
-    : BigInt(agreement.amountCents) - BigInt(snapshot?.repaidCents || 0);
+// Only credit the customer has accepted on chain (Active) is owed.
+// Saved, waiting, failed, declined or cancelled records are never counted.
+export function outstanding(snapshot?: Snapshot) {
+  return snapshot?.status === 2
+    ? BigInt(snapshot.amountCents) - BigInt(snapshot.repaidCents)
+    : 0n;
 }
-function reference(iouId: string, queue: QueueRecord[]) {
+export const isOwed = (snapshot?: Snapshot) =>
+  snapshot?.status === 2 || snapshot?.status === 3;
+export function reference(iouId: string, queue: QueueRecord[]) {
   return (
     queue.find((r) => r.iouId === iouId && r.action === "createIOU")?.refCode ||
-    `NC-${iouId.slice(2, 10).toUpperCase()}`
+    "Reference pending"
   );
+}
+export const SHOP_LABEL_KEY = "nixcredo-shop-label";
+function savedShopLabel() {
+  try {
+    return localStorage.getItem(SHOP_LABEL_KEY) || "";
+  } catch {
+    return "";
+  }
 }
 export function Status({ state }: { state: string }) {
   return (
@@ -172,7 +184,7 @@ export function Dashboard() {
   const [error, setError] = useState("");
   const snapshots = new Map(book.snapshots.map((s) => [s.iouId, s]));
   const total = book.agreements.reduce(
-    (sum, a) => sum + outstanding(a, snapshots.get(a.iouId)),
+    (sum, a) => sum + outstanding(snapshots.get(a.iouId)),
     0n,
   );
   const repaid = book.snapshots.reduce(
@@ -298,7 +310,7 @@ export function Dashboard() {
                       (a) => a.customerRef === customer.customerRef,
                     );
                     const balance = agreements.reduce(
-                      (sum, a) => sum + outstanding(a, snapshots.get(a.iouId)),
+                      (sum, a) => sum + outstanding(snapshots.get(a.iouId)),
                       0n,
                     );
                     return (
@@ -379,9 +391,13 @@ export function Dashboard() {
                       <Status
                         state={stateFor(a, book.queue, snapshots.get(a.iouId))}
                       />
-                      <strong className="money">
-                        {formatRand(outstanding(a, snapshots.get(a.iouId)))}
-                      </strong>
+                      {isOwed(snapshots.get(a.iouId)) ? (
+                        <strong className="money">
+                          {formatRand(outstanding(snapshots.get(a.iouId)))}
+                        </strong>
+                      ) : (
+                        <span className="money muted">Not owed</span>
+                      )}
                       <ArrowUpRight size={18} />
                     </Link>
                   ))}
@@ -424,6 +440,7 @@ export function AddCustomer() {
   );
   const [phoneId, setPhoneId] = useState("");
   const [nickname, setNickname] = useState("");
+  const [shopLabel, setShopLabel] = useState(savedShopLabel);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -466,11 +483,19 @@ export function AddCustomer() {
     setError("");
     try {
       const db = await openBook();
+      const label = shopLabel.trim();
       const result = await request<{ ok: boolean }>("/gateway/customers", {
         customerRef: customerRef.current,
         phoneId,
+        ...(label ? { shopLabel: label } : {}),
       });
       if (!result.ok) throw Error();
+      try {
+        if (label) localStorage.setItem(SHOP_LABEL_KEY, label);
+        else localStorage.removeItem(SHOP_LABEL_KEY);
+      } catch {
+        /* The name is asked for again next time. */
+      }
       await db.put("customers", {
         customerRef: customerRef.current,
         nickname: nickname.trim(),
@@ -493,6 +518,21 @@ export function AddCustomer() {
       description="A nickname for your book. A synthetic phone for their confirmation."
     >
       <form onSubmit={submit}>
+        <label>
+          Shop name
+          <input
+            autoComplete="off"
+            value={shopLabel}
+            onChange={(e) => setShopLabel(e.target.value)}
+            maxLength={60}
+            placeholder="For example, Mma Dineo's Spaza (synthetic)"
+            aria-describedby="shop-label-help"
+          />
+        </label>
+        <small id="shop-label-help">
+          Shown in the customer's SMS. Use a made-up name. Left empty, the SMS
+          says "Your shop".
+        </small>
         <label>
           Customer nickname
           <input
@@ -704,7 +744,6 @@ export function AgreementDetails() {
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [refreshError, setRefreshError] = useState("");
   const agreement = book.agreements.find((a) => a.iouId === iouId);
   const snapshot = book.snapshots.find((s) => s.iouId === iouId);
   const customer = book.customers.find(
@@ -712,35 +751,6 @@ export function AgreementDetails() {
   );
   const queue = book.queue.filter((r) => r.iouId === iouId);
   const creation = queue.find((r) => r.action === "createIOU");
-  useEffect(() => {
-    if (!agreement) return;
-    let active = true;
-    let refreshing = false;
-    async function refresh() {
-      if (refreshing || !navigator.onLine) return;
-      refreshing = true;
-      try {
-        await refreshSnapshot(iouId as Hex);
-        if (active) {
-          setRefreshError("");
-          notifyBook();
-        }
-      } catch {
-        if (active && creation?.relayed)
-          setRefreshError(
-            "Could not refresh this agreement. Showing the last saved record.",
-          );
-      } finally {
-        refreshing = false;
-      }
-    }
-    void refresh();
-    const timer = setInterval(refresh, 3000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [iouId, !!agreement, creation?.relayed]);
   if (book.loading) return <Loading />;
   if (book.error) return <BookError error={book.error} />;
   if (!agreement)
@@ -757,7 +767,7 @@ export function AgreementDetails() {
   const state = stateFor(agreement, queue, snapshot);
   const original = BigInt(agreement.amountCents);
   const repaid = BigInt(snapshot?.repaidCents || 0);
-  const owed = outstanding(agreement, snapshot);
+  const owed = outstanding(snapshot);
   const localPending = queue
     .filter(
       (r) =>
@@ -813,7 +823,7 @@ export function AgreementDetails() {
       const value = parseRand(amount);
       if (value > available)
         throw Error(
-          `Enter no more than ${formatRand(available)}. Pending repayments are already reserved.`,
+          `More than what is still owed (${formatRand(available)} left).`,
         );
       await saveRepayment(iouId as Hex, value);
       setRepayOpen(false);
@@ -870,7 +880,19 @@ export function AgreementDetails() {
         </div>
         <Status state={state} />
       </div>
-      <BookError error={refreshError} />
+      {queue
+        .filter((r) => r.reason === lockedReason && r.state !== "Cancelled")
+        .map((r) => (
+          <div key={r.seq} role="alert" className="notice error">
+            <p>
+              {r.action === "createIOU"
+                ? "This credit agreement"
+                : `The ${formatRand(r.message.amountCents)} cash repayment`}{" "}
+              cannot be confirmed: too many wrong PINs were sent.{" "}
+              <strong>Cancel and record it again.</strong>
+            </p>
+          </div>
+        ))}
       {snapshot && (
         <p className="last-updated">
           Last updated{" "}
@@ -879,7 +901,18 @@ export function AgreementDetails() {
       )}
       <section className="balance-section">
         <span>Outstanding balance</span>
-        <strong>{formatRand(owed)}</strong>
+        {isOwed(snapshot) ? (
+          <strong>{formatRand(owed)}</strong>
+        ) : (
+          <>
+            <strong>Not owed yet</strong>
+            <p>
+              {state === "Declined by customer" || state === "Cancelled"
+                ? `${state}. Nothing is owed on this agreement.`
+                : `${state}. Credit counts as owed only after the customer accepts it.`}
+            </p>
+          </>
+        )}
         <div className="repayment-progress">
           <div className="progress-label">
             <span>Confirmed repayments</span>
@@ -981,16 +1014,20 @@ export function AgreementDetails() {
                     <Status state={p.state} />
                     {queue.find(
                       (r) => r.id === p.id && r.action === "proposeRepayment",
-                    )?.reason && (
-                      <p className="row-reason">
-                        {
-                          queue.find(
-                            (r) =>
-                              r.id === p.id && r.action === "proposeRepayment",
-                          )?.reason
-                        }
-                      </p>
-                    )}
+                    )?.reason &&
+                      queue.find(
+                        (r) => r.id === p.id && r.action === "proposeRepayment",
+                      )?.reason !== lockedReason && (
+                        <p className="row-reason">
+                          {
+                            queue.find(
+                              (r) =>
+                                r.id === p.id &&
+                                r.action === "proposeRepayment",
+                            )?.reason
+                          }
+                        </p>
+                      )}
                   </td>
                   <td>
                     {p.proposed && (
@@ -1022,10 +1059,10 @@ export function AgreementDetails() {
         </section>
       )}
       <div className="detail-actions">
-        <a className="button secondary" href={`/r/${iouId}`}>
+        <Link className="button secondary" to={`/r/${iouId}`}>
           <ArrowUpRight size={17} />
           Public receipt
-        </a>
+        </Link>
         {snapshot?.status === 1 && creation?.relayed && (
           <button
             className="button secondary"
@@ -1039,9 +1076,6 @@ export function AgreementDetails() {
           </button>
         )}
       </div>
-      <p className="action-help">
-        Public receipt verification is not available yet.
-      </p>
       {queue
         .filter((r) => r.state === "Failed")
         .map((r) => (

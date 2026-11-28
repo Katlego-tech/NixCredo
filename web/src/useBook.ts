@@ -72,10 +72,12 @@ export function useQueueSync() {
     };
   }, []);
 }
+// Only records the queue will still act on count as pending.
 export const needsSync = (r: QueueRecord) =>
   ![
     "Verified on Avalanche",
     "Paid in full",
     "Declined by customer",
     "Cancelled",
+    "Failed",
   ].includes(r.state);

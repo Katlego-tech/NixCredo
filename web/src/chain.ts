@@ -1,4 +1,4 @@
-﻿import { createPublicClient, http, type Abi, type Hex } from "viem";
+import { createPublicClient, http, type Abi, type Hex } from "viem";
 import { avalancheFuji } from "viem/chains";
 import sharedAbi from "../../shared/abi/NixCredo.json";
 import { config } from "./config";

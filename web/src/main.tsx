@@ -171,12 +171,7 @@ function App() {
             <Route path="/shop/iou/new" element={<NewAgreement />} />
             <Route path="/shop/iou/:iouId" element={<AgreementDetails />} />
             <Route path="/phone" element={<PhonePage />} />
-              }
-            />
-            <Route
-              path="/r/:iouId"
-              element={<ReceiptPage />}
-            />
+            <Route path="/r/:iouId" element={<ReceiptPage />} />
             <Route
               path="*"
               element={
