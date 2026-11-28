@@ -170,21 +170,23 @@ function App() {
                       New agreement
                     </Link>
                   </div>
-                  <div className="notice">
-                    <WifiOff size={18} />
-                    <div>
-                      <strong>
-                        {config.contractAddress
-                          ? "Waiting for your shop service"
-                          : "Your credit book is getting ready"}
-                      </strong>
-                      <p>
-                        {config.contractAddress
-                          ? "The service is unavailable. Please try again shortly."
-                          : "Setup is still in progress. No agreements have been recorded on this phone."}
-                      </p>
+                  {(!config.contractAddress || !online) && (
+                    <div className="notice">
+                      <WifiOff size={18} />
+                      <div>
+                        <strong>
+                          {config.contractAddress
+                            ? "Waiting for your shop service"
+                            : "Your credit book is getting ready"}
+                        </strong>
+                        <p>
+                          {config.contractAddress
+                            ? "The service is unavailable. Please try again shortly."
+                            : "Setup is still in progress. No agreements have been recorded on this phone."}
+                        </p>
+                      </div>
                     </div>
-                  </div>
+                  )}
                   <section className="stats" aria-label="Shop totals">
                     {[
                       ["Outstanding credit", "Amount still owed"],
