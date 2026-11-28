@@ -289,7 +289,7 @@ Success (HTTP 200):
 { "ok": true, "status": "verified", "txHash": "0x…", "blockNumber": "41234567", "explorerUrl": "https://…" }
 ```
 
-Retry of something already on chain (HTTP 200): when the simulation fails with `DuplicateIOU`/`DuplicateRepayment` and the stored record has the same merchant, amount and ref as the message, the relayer answers
+Retry of something already on chain (HTTP 200): when the simulation fails with `DuplicateIOU`/`DuplicateRepayment` and every stored field of the record matches the message (IOU: merchant, customerRef, customerKey, amountCents, detailsHash, createdAt; repayment: iouId, amountCents, receivedAt; hex compared without case), the relayer answers
 
 ```json
 { "ok": true, "status": "already_recorded" }
@@ -354,7 +354,7 @@ Shop label comes from the merchant app at `POST /gateway/customers` time as an o
 
 1. The inbound `phoneId` must be the phone linked to the request's `customerRef`. Otherwise reply `This reference is not for this phone.` (no attempt counted).
 2. PIN stored as `scrypt(pin, randomSalt)`; compared with `timingSafeEqual`.
-3. 3 wrong PINs on one reference → `locked`; reply `Too many wrong PINs. Ask the shop to send it again.` The merchant can cancel and start again.
+3. 3 wrong PINs on one record (an IOU or repayment id), counted across every re-sent code → `locked` for good; reply `Too many wrong PINs. Ask the shop to record it again.` Re-sending a locked record returns 409 `WRONG_STATE`; the merchant cancels it and records it again under a new id. 6 wrong PINs across all of a customer's records disable that customer's PIN until the shop adds the customer again.
 4. A correct reply is used once; replies to a code already answered get `This reference is already answered.`
 
 ### What the gateway signs
