@@ -32,7 +32,11 @@ import "@fontsource/geist-mono/400.css";
 import { config } from "./config";
 import { PhonePage } from "./PhonePage";
 import "./style.css";
+import { useBook, useQueueSync, needsSync } from "./useBook";
+import { syncQueue } from "./sync";
 function App() {
+  useQueueSync();
+  const book = useBook();
   const [theme, setTheme] = useState(
     document.documentElement.dataset.theme || "dark",
   );
@@ -127,6 +131,13 @@ function App() {
         <header>
           <span className="header-label">Your shop credit book</span>
           <div className="header-tools">
+            <button
+              className="button secondary"
+              onClick={() => setDrawer(true)}
+            >
+              <RefreshCw size={16} />
+              {book.queue.filter(needsSync).length} pending
+            </button>
             <span className={`connection ${online ? "online" : ""}`}>
               {online ? <Wifi size={16} /> : <WifiOff size={16} />}{" "}
               {online ? "Online" : "Offline"}
@@ -371,6 +382,7 @@ function App() {
   );
 }
 function SyncDrawer({ onClose }: { onClose: () => void }) {
+  const book = useBook();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -390,10 +402,28 @@ function SyncDrawer({ onClose }: { onClose: () => void }) {
         <X />
       </button>
       <h2>Offline sync</h2>
-      <p>
-        Secure offline saving is being connected. Queue information is not
-        available yet.
-      </p>
+      <button className="button secondary" onClick={() => void syncQueue()}>
+        Sync now
+      </button>
+      {book.error && <p role="alert">{book.error}</p>}
+      {book.queue.length === 0 ? (
+        <p>No saved records waiting to sync.</p>
+      ) : (
+        <ul className="queue-list">
+          {book.queue.map((r) => (
+            <li key={r.seq}>
+              <strong>
+                {r.action.includes("Repayment")
+                  ? "Cash repayment"
+                  : "Credit agreement"}
+              </strong>
+              <span>{r.state}</span>
+              {r.reason && <p>{r.reason}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>Your saved records stay on this phone until they can be sent.</p>
     </dialog>
   );
 }
