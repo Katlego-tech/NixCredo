@@ -41,10 +41,12 @@ Using an AI on a task: give it the task row, the design or interface section it 
 | ID | Task | Needs | Done when | Hands over | Target |
 |---|---|---|---|---|---|
 | K1 | Merge the contract, deploy script and tests (`feat/contract`) | — | `forge test --root contracts` passes in CI on the pull request | — | 11:05 |
-| K2 | Create and fund the deployer, relayer and gateway keys; deploy to Fuji; write `shared/config.json` and `shared/abi/NixCredo.json` (the deploy script writes both, interface §6) | K1 | the contract is verified on the explorer; a script runs `createIOU` then `acknowledgeIOU` on Fuji | **config.json and ABI to Kamo** | 11:30 |
+| K1a | Access control: an owner who can replace the gateway key, with tests; interface, design and README updated ([pull request #3](https://github.com/Katlego-tech/NixCredo/pull/3)) | K1; **Kamo's review**, because it changes `shared/interface.md` | #3 is merged before anything is deployed | **interface change to Kamo** | 11:15 |
+| K2 | Create and fund the deployer, relayer and gateway keys; deploy to Fuji; write `shared/config.json` and `shared/abi/NixCredo.json` (the deploy script writes both, interface §6) | K1a | the contract is verified on the explorer; a script runs `createIOU` then `acknowledgeIOU` on Fuji | **config.json and ABI to Kamo** | 11:30 |
 | K3 | Backend: `GET /health` and `POST /relay` with every refusal code (interface §4) | K2 | the R500 IOU sent with curl comes back `verified`; the same request sent again comes back `already_recorded`; an overpayment comes back `OVERPAYMENT` | **relay URL to Kamo** | 12:30 |
 | K4 | Gateway: phones, customer link, PIN set and check, IOU and repayment SMS, inbox, inbound replies, signing and relaying (interface §5) | K3 | from curl alone: welcome → `PIN 4821` → IOU SMS → `ACCEPT` → Active on Fuji; 3 wrong PINs lock the reference | **gateway routes to Kamo** | 13:15 |
-| K5 | Final deploy, freeze the contract, fill in the README status table and commit `contracts/broadcast/` for chain 43113 | K2 | README shows the address and example transactions | — | 12:30 (deploy), 15:00 (README) |
+| K6 | Submission evidence, straight after K2: put the contract address and at least two successful transaction hashes in the README, with <https://testnet.snowtrace.io> links. Ask a mentor how the automatic check finds tests, since ours are in `contracts/test/` | K2 | the README shows the address and two hashes; the mentor's answer is in chat | — | 11:45 |
+| K5 | Final deploy, freeze the contract, fill in the README status table and commit `contracts/broadcast/` for chain 43113. If the address changed since K6, replace the address and both hashes | K2 | README shows the final address and two transactions sent to it | — | 12:30 (deploy), 15:00 (README) |
 
 ### Web (Kamo)
 
@@ -63,9 +65,11 @@ Before K3 and K4 are ready, build W1, W2 and W5 first: none of them needs the ba
 | ID | Task | Done when | Target |
 |---|---|---|---|
 | J1 | The full demo flow (design §9): R500 → offline R200 → refused R400 → R300 → Paid in full → receipt page | it works twice in a row from a fresh browser profile | 14:15 |
+| J1a | The "why this needs a blockchain" answer for the form: a few sentences, taken from the README's "Why blockchain" section. Katlego drafts it, Kamo edits it | both agree on the text and it is saved in `docs/submission.md` | 14:30 |
+| J1b | Demo script: who clicks and who speaks at each step, including the contract and one transaction on the explorer, which the organisers ask to see. Kamo narrates and Katlego operates the phone page | it is written in `docs/submission.md` and fits in 3 minutes | 14:45 |
 | J2 | Feature freeze. After this, only fixes | — | 15:00 |
 | J3 | Rehearse the demo twice, from a fresh start | each run is under 3 minutes | 15:10, 15:25 |
-| J4 | Submit: repo, deployed address, README | the submission is confirmed | 15:35 |
+| J4 | Submit the organisers' form (section 5) | the submission is confirmed | 15:35 |
 
 ## 4. Running it together
 
@@ -73,3 +77,36 @@ Before K3 and K4 are ready, build W1, W2 and W5 first: none of them needs the ba
 - If a task in the other lane is late, keep working on your own tasks that don't need it. Don't build a stand-in for the other lane, because it hides the delay until the demo.
 - If something is blocked, say so in chat with what would unblock it. Don't wait in silence.
 - Scope cuts are decided together at 13:15, using the tiers in design §8.
+
+## 5. Scoring and submission
+
+From the organisers' student page and guide, read on 2026-11-28: <https://mrpetermanda.github.io/team1-okx-mini-hackathon/>. The pages do not say how each automatic check works.
+
+| Scored | Points | Covered by |
+|---|---|---|
+| The contract exists on Fuji | 10 | K2, K5 |
+| Two successful transactions sent to the contract | 10 | K6, K5 |
+| Your answer on why it needs a blockchain | 5 | J1a |
+| A README in the repository | 5 | done; K5 fills in the status table |
+| Tests in the repository | 5 | K1, K1a; K6 asks how they are found |
+| Access control in the contract | 5 | K1a |
+| Originality compared with other teams | 10 | the design: signed records, offline capture, the phone simulator |
+| **Live demo, awarded by the judges** | **50** | W1 to W5, J1, J1b, J3 |
+
+Contract verification on the explorer is not scored.
+
+**The form asks for:**
+
+1. Team name and track. Use `NixCredo` and track 3, ShopCredit.
+2. The full names of the team members.
+3. The public repository: <https://github.com/Katlego-tech/NixCredo>.
+4. The contract address on Fuji.
+5. At least two transaction hashes sent to that contract.
+6. A few sentences on why this needs a blockchain (J1a).
+
+**Rules**
+
+- Submit by 15:45. The form closes at 15:50. Our target is 15:35.
+- One submission per team. To correct it, submit again with **exactly the same team name**; the latest one counts.
+- Fuji only, chain ID 43113. No real funds and no real customer information.
+- The `.env` file must never be on GitHub.
