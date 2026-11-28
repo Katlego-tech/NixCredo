@@ -15,7 +15,11 @@ export PATH="$HOME/.foundry/bin:$PATH"
 
 env_file="${ENV_FILE:-$root/backend/.env}"
 [ -f "$env_file" ] || { echo "missing $env_file (see docs/setup.md §2)" >&2; exit 1; }
-set -a; . "$env_file"; set +a
+# backend/.env is local and never committed, so shellcheck cannot follow it.
+set -a
+# shellcheck source=/dev/null
+. "$env_file"
+set +a
 : "${RELAYER_PRIVATE_KEY:?set RELAYER_PRIVATE_KEY in backend/.env}"
 : "${GATEWAY_PRIVATE_KEY:?set GATEWAY_PRIVATE_KEY in backend/.env}"
 
