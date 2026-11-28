@@ -30,6 +30,7 @@ import "@fontsource/geist-sans/700.css";
 import "@fontsource/geist-sans/900.css";
 import "@fontsource/geist-mono/400.css";
 import { config } from "./config";
+import { ReceiptPage } from "./ReceiptPage";
 import "./style.css";
 import { useBook, useQueueSync, needsSync } from "./useBook";
 import { syncQueue } from "./sync";
@@ -373,12 +374,7 @@ function App() {
             />
             <Route
               path="/r/:iouId"
-              element={
-                <Pending
-                  title="Verification receipt"
-                  text="Verification is unavailable. Deployment setup must be completed before this receipt can be checked."
-                />
-              }
+              element={<ReceiptPage />}
             />
             <Route
               path="*"
