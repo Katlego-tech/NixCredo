@@ -53,7 +53,15 @@ export interface LocalAgreement {
   salt: Hex;
   createdAt: string;
 }
+export interface StoredRepayment {
+  repaymentId: Hex;
+  amountCents: string;
+  receivedAt: string;
+  respondedAt: string;
+  status: number;
+}
 export interface Snapshot {
+  repayments?: StoredRepayment[];
   iouId: Hex;
   amountCents: string;
   repaidCents: string;
@@ -201,8 +209,8 @@ export async function saveRepayment(iouId: Hex, amountCents: bigint) {
       (r) =>
         r.iouId === iouId &&
         r.action === "proposeRepayment" &&
-        !r.relayed &&
-        r.state !== "Failed",
+        !current?.repayments?.some((p) => p.repaymentId === r.id) &&
+        !["Failed", "Declined by customer", "Cancelled"].includes(r.state),
     )
     .reduce((sum, r) => sum + BigInt(r.message.amountCents), 0n);
   if (

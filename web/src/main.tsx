@@ -15,26 +15,29 @@ import {
   Moon,
   Wifi,
   WifiOff,
-  Plus,
-  ArrowLeft,
-  Users,
-  BookOpen,
   RefreshCw,
   X,
-  Search,
-  ChevronRight,
+  ArrowLeft,
 } from "lucide-react";
 import "@fontsource/geist-sans/400.css";
 import "@fontsource/geist-sans/600.css";
 import "@fontsource/geist-sans/700.css";
 import "@fontsource/geist-sans/900.css";
 import "@fontsource/geist-mono/400.css";
-import { config } from "./config";
 import { PhonePage } from "./PhonePage";
 import { ReceiptPage } from "./ReceiptPage";
 import "./style.css";
 import { useBook, useQueueSync, needsSync } from "./useBook";
 import { syncQueue } from "./sync";
+import { backendAvailable } from "./api";
+import {
+  Dashboard,
+  AddCustomer,
+  NewAgreement,
+  AgreementDetails,
+  Status,
+} from "./MerchantScreens";
+import { formatRand } from "./money";
 function App() {
   useQueueSync();
   const book = useBook();
@@ -42,52 +45,40 @@ function App() {
     document.documentElement.dataset.theme || "dark",
   );
   const [online, setOnline] = useState(false);
+  // Until the first health check returns, show neither Online nor Offline.
+  const [checked, setChecked] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const [query, setQuery] = useState("");
+  const [message, setMessage] = useState("");
   const location = useLocation();
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
       localStorage.setItem("nixcredo-theme", theme);
     } catch {
-      /* Storage can be disabled. */
+      /* Theme still works when storage is unavailable. */
     }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    meta?.setAttribute("content", theme === "dark" ? "#080808" : "#F5F5F5");
   }, [theme]);
   useEffect(() => {
     let active = true;
-    let controller: AbortController | undefined;
-    async function check() {
-      controller?.abort();
-      controller = new AbortController();
-      try {
-        if (!navigator.onLine) throw Error();
-        const r = await fetch(`${config.backendUrl}/health`, {
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(5000),
-          ]),
-        });
-        const h = await r.json();
-        if (active)
-          setOnline(
-            r.ok &&
-              h.ok === true &&
-              h.chainId === 43113 &&
-              !!config.contractAddress &&
-              h.contractAddress?.toLowerCase() ===
-                config.contractAddress.toLowerCase(),
-          );
-      } catch {
-        if (active) setOnline(false);
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      const available = await backendAvailable();
+      if (active) {
+        setOnline(available);
+        setChecked(true);
       }
-    }
+      checking = false;
+    };
     void check();
     const timer = setInterval(check, 10000);
     window.addEventListener("online", check);
     window.addEventListener("offline", check);
     return () => {
       active = false;
-      controller?.abort();
       clearInterval(timer);
       window.removeEventListener("online", check);
       window.removeEventListener("offline", check);
@@ -96,7 +87,21 @@ function App() {
   useEffect(() => {
     document.title = `${location.pathname === "/phone" ? "SMS simulator" : "Your shop credit book"} | NixCredo`;
     document.getElementById("page-title")?.focus();
+    window.scrollTo({ top: 0, behavior: "instant" });
   }, [location.pathname]);
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout>;
+    const show = (event: Event) => {
+      clearTimeout(timeout);
+      setMessage((event as CustomEvent<string>).detail);
+      timeout = setTimeout(() => setMessage(""), 6000);
+    };
+    window.addEventListener("nixcredo-toast", show);
+    return () => {
+      clearTimeout(timeout);
+      window.removeEventListener("nixcredo-toast", show);
+    };
+  }, []);
   const nav = (
     <>
       <NavLink to="/shop">
@@ -109,8 +114,6 @@ function App() {
       </NavLink>
     </>
   );
-  const unavailable =
-    "Available after secure saving and the customer service are connected.";
   return (
     <>
       <a className="skip" href="#main">
@@ -133,15 +136,20 @@ function App() {
           <span className="header-label">Your shop credit book</span>
           <div className="header-tools">
             <button
-              className="button secondary"
+              className="button secondary queue-trigger"
               onClick={() => setDrawer(true)}
+              aria-label={`Open sync panel, ${book.queue.filter(needsSync).length} pending records`}
             >
               <RefreshCw size={16} />
-              {book.queue.filter(needsSync).length} pending
+              {book.queue.filter(needsSync).length}
+              <span> pending</span>
             </button>
-            <span className={`connection ${online ? "online" : ""}`}>
+            <span
+              className={`connection ${online ? "online" : ""}`}
+              role="status"
+            >
               {online ? <Wifi size={16} /> : <WifiOff size={16} />}{" "}
-              {online ? "Online" : "Offline"}
+              {!checked ? "Checking" : online ? "Online" : "Offline"}
             </span>
             <button
               className="icon-button"
@@ -153,216 +161,34 @@ function App() {
           </div>
         </header>
         <main id="main">
+          {checked && !online && (
+            <div className="offline-banner">
+              <WifiOff size={16} />
+              <span>
+                Offline. Saved records stay on this phone and sync when the
+                service reconnects.
+              </span>
+            </div>
+          )}
           <Routes>
-            <Route
-              path="/shop"
-              element={
-                <>
-                  <div className="page-heading">
-                    <div>
-                      <p className="eyebrow">THE EVERYDAY CREDIT BOOK</p>
-                      <h1 id="page-title" tabIndex={-1}>
-                        Your shop, at a glance
-                        <span className="brand-dot">.</span>
-                      </h1>
-                      <p>Keep track of credit. Stay close to your customers.</p>
-                    </div>
-                    <Link className="button primary" to="/shop/iou/new">
-                      <Plus size={18} />
-                      New agreement
-                    </Link>
-                  </div>
-                  {(!config.contractAddress || !online) && (
-                    <div className="notice">
-                      <WifiOff size={18} />
-                      <div>
-                        <strong>
-                          {config.contractAddress
-                            ? "Waiting for your shop service"
-                            : "Your credit book is getting ready"}
-                        </strong>
-                        <p>
-                          {config.contractAddress
-                            ? "The service is unavailable. Please try again shortly."
-                            : "Setup is still in progress. No agreements have been recorded on this phone."}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                  <section className="stats" aria-label="Shop totals">
-                    {[
-                      ["Outstanding credit", "Amount still owed"],
-                      ["Confirmed repayments", "Accepted by your customers"],
-                      ["Customers", "People in your credit book"],
-                    ].map(([label, help]) => (
-                      <div key={label}>
-                        <span>{label}</span>
-                        <strong aria-label="Not available">&mdash;</strong>
-                        <small>{help}</small>
-                      </div>
-                    ))}
-                  </section>
-                  <section className="records">
-                    <div className="section-heading">
-                      <div>
-                        <h2>Customers</h2>
-                        <p>A little credit. A lasting relationship.</p>
-                      </div>
-                      <Link
-                        className="button secondary"
-                        to="/shop/customers/new"
-                      >
-                        <Plus size={17} />
-                        Add customer
-                      </Link>
-                    </div>
-                    <label className="search">
-                      <Search size={18} />
-                      <span className="sr-only">Search customers</span>
-                      <input
-                        placeholder="Search by nickname"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                      />
-                    </label>
-                    <div className="empty">
-                      <Users size={30} />
-                      <h3>
-                        {query
-                          ? "No matching customers"
-                          : "Start with your first customer"}
-                      </h3>
-                      <p>
-                        {query
-                          ? "Try a different nickname."
-                          : "Keep a local nickname and link a synthetic phone to request confirmation."}
-                      </p>
-                      {!query && (
-                        <Link to="/shop/customers/new" className="text-link">
-                          Add a customer
-                          <ChevronRight size={16} />
-                        </Link>
-                      )}
-                    </div>
-                  </section>
-                  <section className="records">
-                    <div className="section-heading">
-                      <div>
-                        <h2>Recent agreements</h2>
-                        <p>Your latest credit, all in one place.</p>
-                      </div>
-                      <BookOpen size={20} />
-                    </div>
-                    <div className="empty compact">
-                      <p>
-                        Your agreements will appear here once secure saving is
-                        available.
-                      </p>
-                    </div>
-                  </section>
-                </>
-              }
-            />
-            <Route
-              path="/shop/customers/new"
-              element={
-                <Pending
-                  title="Add customer"
-                  text="Choose a local nickname and a synthetic phone. Customer linking is waiting for the gateway service."
-                >
-                  <label>
-                    Customer nickname
-                    <input
-                      placeholder="For example, Customer T."
-                      maxLength={40}
-                    />
-                  </label>
-                  <label>
-                    Synthetic phone
-                    <select disabled>
-                      <option>Phones unavailable</option>
-                    </select>
-                  </label>
-                  <p>
-                    Nicknames stay on this phone. Use synthetic customer
-                    information only. The customer will set a PIN and confirm
-                    each agreement by reply.
-                  </p>
-                  <button
-                    className="button primary"
-                    disabled
-                    title={unavailable}
-                  >
-                    Add customer
-                  </button>
-                </Pending>
-              }
-            />
-            <Route
-              path="/shop/iou/new"
-              element={
-                <Pending
-                  title="New credit agreement"
-                  text="Record interest-free credit and ask your customer to confirm."
-                >
-                  <label>
-                    Customer
-                    <select disabled>
-                      <option>Add a customer first</option>
-                    </select>
-                  </label>
-                  <label>
-                    Credit amount (rand)
-                    <input inputMode="decimal" placeholder="0.00" />
-                  </label>
-                  <label>
-                    Items or notes (optional)
-                    <textarea placeholder="Kept on this phone only" />
-                  </label>
-                  <p>
-                    Secure offline saving must be ready before you can create an
-                    agreement. Your customer must acknowledge the amount.
-                  </p>
-                  <button
-                    className="button primary"
-                    disabled
-                    title={unavailable}
-                  >
-                    Create agreement
-                  </button>
-                </Pending>
-              }
-            />
-            <Route
-              path="/shop/iou/:iouId"
-              element={
-                <Pending
-                  title="Agreement details"
-                  text="Agreement records are unavailable until secure saving is connected."
-                />
-              }
-            />
+            <Route path="/shop" element={<Dashboard />} />
+            <Route path="/shop/customers/new" element={<AddCustomer />} />
+            <Route path="/shop/iou/new" element={<NewAgreement />} />
+            <Route path="/shop/iou/:iouId" element={<AgreementDetails />} />
             <Route path="/phone" element={<PhonePage />} />
-            <Route
-              path="/r/:iouId"
-              element={<ReceiptPage />}
-            />
+            <Route path="/r/:iouId" element={<ReceiptPage />} />
             <Route
               path="*"
               element={
-                <Pending
+                <Unavailable
                   title="Your credit book"
                   text="Open your shop to get started."
-                >
-                  <Link className="button primary" to="/shop">
-                    Open credit book
-                  </Link>
-                </Pending>
+                />
               }
             />
           </Routes>
           <footer>
-            <span>NixCredo</span> Simple credit. Shared understanding.
+            <span>NixCredo</span>Simple credit. Shared understanding.
           </footer>
         </main>
       </div>
@@ -373,16 +199,51 @@ function App() {
           Sync
         </button>
       </nav>
-      {drawer && <SyncDrawer onClose={() => setDrawer(false)} />}
+      {drawer && (
+        <SyncDrawer online={online} onClose={() => setDrawer(false)} />
+      )}
+      <div
+        className={`toast ${message ? "visible" : ""}`}
+        role="status"
+        aria-live="polite"
+      >
+        {message}
+      </div>
     </>
   );
 }
-function SyncDrawer({ onClose }: { onClose: () => void }) {
+function SyncDrawer({
+  online,
+  onClose,
+}: {
+  online: boolean;
+  onClose: () => void;
+}) {
   const book = useBook();
   const ref = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
   useEffect(() => {
     ref.current?.showModal();
   }, []);
+  async function sync() {
+    setBusy(true);
+    setFeedback("");
+    try {
+      if (!(await backendAvailable())) {
+        setFeedback(
+          "Offline. Connect to the shop service to send saved records.",
+        );
+        return;
+      }
+      await syncQueue();
+      setFeedback("Sync requested. Each record below shows its current state.");
+    } catch {
+      setFeedback("Could not sync right now. Your saved records are safe.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <dialog
       ref={ref}
@@ -398,40 +259,57 @@ function SyncDrawer({ onClose }: { onClose: () => void }) {
         <X />
       </button>
       <h2>Offline sync</h2>
-      <button className="button secondary" onClick={() => void syncQueue()}>
-        Sync now
+      <p>
+        Your records stay on this phone until they can be sent. Customer
+        confirmation is still required.
+      </p>
+      <button
+        className="button secondary"
+        disabled={busy}
+        onClick={() => void sync()}
+      >
+        <RefreshCw size={16} />
+        {busy ? "Syncing…" : "Sync now"}
       </button>
+      <p role="status">
+        {feedback || (!online ? "Offline" : "Connected to your shop service")}
+      </p>
       {book.error && <p role="alert">{book.error}</p>}
-      {book.queue.length === 0 ? (
+      {book.loading ? (
+        <p>Loading saved records…</p>
+      ) : book.queue.length === 0 ? (
         <p>No saved records waiting to sync.</p>
       ) : (
         <ul className="queue-list">
           {book.queue.map((r) => (
             <li key={r.seq}>
-              <strong>
-                {r.action.includes("Repayment")
-                  ? "Cash repayment"
-                  : "Credit agreement"}
-              </strong>
-              <span>{r.state}</span>
+              <Link
+                to={`/shop/iou/${r.iouId}`}
+                onClick={() => ref.current?.close()}
+              >
+                <strong>
+                  {r.action === "proposeRepayment"
+                    ? "Cash repayment"
+                    : r.action === "createIOU"
+                      ? "Credit agreement"
+                      : "Cancellation"}
+                </strong>
+              </Link>
+              {r.message.amountCents && (
+                <strong className="money">
+                  {formatRand(r.message.amountCents)}
+                </strong>
+              )}
+              <Status state={r.state} />
               {r.reason && <p>{r.reason}</p>}
             </li>
           ))}
         </ul>
       )}
-      <p>Your saved records stay on this phone until they can be sent.</p>
     </dialog>
   );
 }
-function Pending({
-  title,
-  text,
-  children,
-}: {
-  title: string;
-  text: string;
-  children?: React.ReactNode;
-}) {
+function Unavailable({ title, text }: { title: string; text: string }) {
   return (
     <section className="form-page">
       <Link className="back" to="/shop">
@@ -442,7 +320,6 @@ function Pending({
         {title}
       </h1>
       <p>{text}</p>
-      {children && <form onSubmit={(e) => e.preventDefault()}>{children}</form>}
     </section>
   );
 }
@@ -456,6 +333,6 @@ createRoot(document.getElementById("root")!).render(
 if ("serviceWorker" in navigator)
   window.addEventListener("load", () => {
     void navigator.serviceWorker.register("/sw.js").catch(() => {
-      /* Offline caching is unavailable on this browser. */
+      /* Offline caching is unavailable in this browser. */
     });
   });

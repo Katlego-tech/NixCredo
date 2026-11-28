@@ -1,8 +1,13 @@
 import { config } from "./config";
-import { backendAvailable, request, ServiceError } from "./api";
+import { backendAvailable, request, ServiceError, friendlyReason } from "./api";
 import { listQueue, openBook, notifyBook, type QueueRecord } from "./book";
 import { refreshSnapshot, readRepayment } from "./chain";
+import type { Hex } from "viem";
 const delays = [5000, 15000, 60000];
+// IOU states after which nothing can change on chain: Settled, Rejected, Cancelled.
+const finalStatuses = [3, 4, 5];
+export const lockedReason =
+  "Customer confirmation is locked after too many wrong PINs. Cancel and record it again.";
 export function retryDecision(
   code: string,
   record: QueueRecord,
@@ -20,6 +25,12 @@ async function processQueue() {
   try {
     if (!(await backendAvailable())) return;
     const db = await openBook();
+    const refreshed = new Set<string>();
+    const refresh = async (iouId: Hex) => {
+      const snapshot = await refreshSnapshot(iouId);
+      refreshed.add(iouId);
+      return snapshot;
+    };
     for (const record of await listQueue()) {
       if (
         record.state === "Failed" ||
@@ -37,9 +48,12 @@ async function processQueue() {
         continue;
       }
       let parentStatus: number | undefined;
+      let confirmationReason: string | undefined;
       try {
-        if (record.action !== "createIOU") {
-          const parent = await refreshSnapshot(record.iouId);
+        // The parent gate only guards sending. Once relayed, a repayment is
+        // judged by its own on-chain status: the final YES settles the IOU.
+        if (record.action !== "createIOU" && !record.relayed) {
+          const parent = await refresh(record.iouId);
           parentStatus = parent.status;
           if (record.action === "proposeRepayment" && parentStatus === 1)
             continue;
@@ -79,7 +93,7 @@ async function processQueue() {
           record.action === "cancelRepayment"
         ) {
           record.state = "Cancelled";
-          await refreshSnapshot(record.iouId);
+          await refresh(record.iouId);
         } else {
           if (!record.refCode) {
             const path =
@@ -96,7 +110,7 @@ async function processQueue() {
             record.state = "Waiting for customer";
             await db.put("queue", record);
           }
-          const parent = await refreshSnapshot(record.iouId);
+          const parent = await refresh(record.iouId);
           if (record.action === "createIOU") {
             record.state =
               parent.status === 3
@@ -120,7 +134,25 @@ async function processQueue() {
                     : "Waiting for customer";
           }
         }
-        record.reason = undefined;
+        confirmationReason = record.reason;
+        if (record.state === "Waiting for customer" && record.refCode) {
+          try {
+            const confirmation = await request<{
+              state: string;
+              code?: string;
+            }>(`/gateway/requests?id=${encodeURIComponent(record.id)}`);
+            confirmationReason = undefined;
+            if (confirmation.state === "locked")
+              confirmationReason = lockedReason;
+            else if (confirmation.state === "failed") {
+              confirmationReason = friendlyReason(confirmation.code || "");
+              record.state = "Failed";
+            }
+          } catch {
+            /* The record is on chain; a missed status poll changes nothing. */
+          }
+        } else confirmationReason = undefined;
+        record.reason = confirmationReason;
         record.retryAt = 0;
         record.attempts = 0;
       } catch (error) {
@@ -149,7 +181,17 @@ async function processQueue() {
       notifyBook();
     }
     // An accepted agreement may later settle while its creation record is already final.
+    const snapshots = new Map(
+      (await db.getAll("snapshots")).map((s) => [s.iouId, s.status]),
+    );
     for (const agreement of await db.getAll("agreements")) {
+      const status = snapshots.get(agreement.iouId);
+      if (
+        refreshed.has(agreement.iouId) ||
+        status === undefined ||
+        finalStatuses.includes(status)
+      )
+        continue;
       try {
         await refreshSnapshot(agreement.iouId);
       } catch {
