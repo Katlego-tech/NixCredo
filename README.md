@@ -78,7 +78,7 @@ forge build
 forge test
 ```
 
-Backend (relayer and SMS-simulator gateway; Node 20 or newer):
+Backend (relayer and SMS-simulator gateway; Node 24 or newer):
 
 ```
 cd backend
@@ -91,7 +91,7 @@ npm run smoke                  # the whole demo flow against the running backend
 
 Deploy and first records (Katlego's keys): `scripts/deploy-fuji.sh`, then `scripts/first-records.sh` (see `docs/setup.md` §2).
 
-Web app: see `web/README.md`.
+Web app: see `web/README.md` once the W1 foundation (#10) is merged.
 
 ## Built before and during the event
 
