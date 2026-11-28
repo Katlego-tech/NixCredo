@@ -14,6 +14,16 @@ Track 3, "ShopCredit", at the Team1 x OKX Mini Hackathon, Johannesburg, 28 Novem
 
 This table is filled in during the day.
 
+## Tests
+
+The contract tests are in [`contracts/test/`](contracts/test/) (Foundry): signature refusals, rule refusals, balance invariants, fuzz tests and access control. Run them with `forge test --root contracts` after cloning with `--recurse-submodules`.
+
+## Access control
+
+- **Records:** every write checks an EIP-712 signature, not the sender. The merchant's key signs IOUs and repayments; the gateway's key (or the customer's own key) signs acceptances and confirmations. Anyone may relay a signed record.
+- **Owner:** the deployer owns the contract (OpenZeppelin `Ownable`). The owner can do one thing: replace the gateway key with `setGateway`, for example after a leak. The change emits `GatewayUpdated`. Calls from anyone else are refused, and so is the zero address.
+- **What the owner cannot do:** create, change or delete any record, or sign for a merchant.
+
 ## The problem
 
 Spaza shops and other township retailers often sell on credit to customers they know. Customers repay when salaries or grants arrive. The evidence for this is mostly qualitative (see `docs/research.md`).

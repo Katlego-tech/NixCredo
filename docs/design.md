@@ -70,7 +70,7 @@ The honest case is narrow (F20). We claim only this:
 | Customer | accept or reject via SMS + PIN | create an IOU; record a payment the merchant did not propose | the merchant key |
 | Gateway (us, today) | sign an acceptance or confirmation **for a record the merchant already signed** | create an IOU; change an amount (it must match the chain) | the merchant key |
 | Relayer (us) | delay or refuse to send | alter or invent anything (`msg.sender` is never checked) | nothing it holds is enough |
-| Contract deployer | nothing after deploy: no owner, no admin, no upgrade | — | — |
+| Contract owner (the deployer) | replace the gateway key (`setGateway`), e.g. after a leak; give up that right (`renounceOwnership`) | create, change or delete any record; sign for a merchant | to forge an acceptance: rotate to a key it holds, plus the merchant key, the same as gateway collusion |
 | Merchant + gateway together | forge a whole accepted IOU | — | both keys |
 
 **Gateway trust, plainly.** On today's path (`GatewayAttested`) the customer has no key. We trust the gateway to sign only when the right phone sent the right code and PIN. A dishonest gateway colluding with a merchant could forge an accepted IOU. Every record says which path it used (`ackType`), the gateway keeps an audit log of what it signed, and the gateway key is separate from the relayer key and fixed in the contract at deploy. The `CustomerSigned` path (customer's own device key, stretch) removes this trust.
@@ -101,7 +101,7 @@ Repayment (only while IOU is Active)
 - `RepaymentRecord` by `repaymentId`: iouId, amountCents, receivedAt (device), recordedAt (chain), respondedAt, status, ackType. Plus `repaymentIds[iouId]` so the receipt page needs no log queries.
 - Amounts `uint64` rand cents. No interest, fee, due date or penalty fields. No names, numbers or items.
 - Invariant: `repaidCents + pendingCents <= amountCents`. The amount never changes after creation.
-- Constructor takes the gateway address (immutable). OpenZeppelin `EIP712` + `ECDSA.tryRecover`. Custom errors only.
+- Constructor takes the gateway address. OpenZeppelin `Ownable` (owner = deployer, may only call `setGateway`), `EIP712` + `ECDSA.tryRecover`. Custom errors only.
 
 ### 5.3 Functions
 | Function | Signed by | Refused when |
@@ -213,7 +213,7 @@ Balance invariants
 - `customerRef` reused across a customer's IOUs links them publicly (pseudonymous, not anonymous).
 - Device clocks are signed claims; the chain's `recordedAt` is the trustworthy upper bound.
 - A lost merchant phone means a lost key: existing records stay, new ones need a new key.
-- The gateway address is fixed at deploy; a new gateway key means a new contract.
+- The owner (us) can replace the gateway key. Every change emits `GatewayUpdated`, and every record names the key that signed it, so a swap is visible. Owner + merchant could forge an acceptance, the same as gateway + merchant.
 - Not legal advice; the NCA reading needs a lawyer or the NCR to confirm (F12, "Could not verify").
 - No real SMS, no real customers, Fuji test fees only.
 

@@ -1,6 +1,6 @@
 # NixCredo: frozen interface
 
-Status: frozen at 12:30 SAST on 2026-11-28. Change it only by agreement between Katlego and Kamo, and update `docs/design.md` in the same change.
+Status: frozen at 12:30 SAST on 2026-11-28. Changed 11:05 before the first deploy: owner-only `setGateway` added (access control). Change it only by agreement between Katlego and Kamo, and update `docs/design.md` in the same change.
 
 All amounts are integer rand cents (`R500.00` = `50000`). All times are Unix seconds. All `bytes32` ids are 32 random bytes made on the device (`crypto.getRandomValues`), written as `0x` + 64 hex characters. In JSON, every `uint` is a decimal string (it becomes a `bigint` in viem).
 
@@ -182,9 +182,11 @@ interface INixCredo {
     event RepaymentCancelled(bytes32 indexed repaymentId, bytes32 indexed iouId, address indexed merchant);
     event IOUSettled(bytes32 indexed iouId, address indexed signer, uint64 totalRepaidCents, uint64 settledAt);
     // IOUSettled.signer = the signer of the final RepaymentConfirmation.
+    event GatewayUpdated(address indexed previousGateway, address indexed newGateway);
+    // Emitted at deploy (previousGateway = 0) and on every setGateway.
 
     // ---------- errors ----------
-    error ZeroAddress();                                   // constructor gateway = 0
+    error ZeroAddress();                                   // gateway = 0 (constructor or setGateway)
     error InvalidSignature();                              // tryRecover failed (bad length, high s, garbage)
     error SignerMismatch(address expected, address recovered);
     error AckTypeNotAllowed(AckType ackType);              // None, or CustomerSigned with customerKey = 0
@@ -212,6 +214,9 @@ interface INixCredo {
     function rejectRepayment(RepaymentRejection calldata rejection, bytes calldata sig) external;
     function cancelRepayment(RepaymentCancellation calldata cancellation, bytes calldata merchantSig) external;
 
+    // ---------- access control (owner only; OpenZeppelin Ownable, owner = deployer) ----------
+    function setGateway(address newGateway) external;
+
     // ---------- reads ----------
     function getOutstandingBalance(bytes32 iouId) external view returns (uint64);
     function getIOU(bytes32 iouId) external view returns (IOURecord memory);
@@ -222,7 +227,7 @@ interface INixCredo {
 }
 ```
 
-Constructor: `constructor(address gateway_)`, stored `immutable`. No owner, no admin, no upgrade, no `payable` function, no token.
+Constructor: `constructor(address gateway_)`. The contract inherits OpenZeppelin `Ownable`; the owner is the deployer. The owner can do exactly one thing: `setGateway(newGateway)` (refuses zero with `ZeroAddress`, others get `OwnableUnauthorizedAccount(caller)`), for replacing a leaked gateway key. The owner cannot create, change or delete any record; `owner()`, `transferOwnership` and `renounceOwnership` come from `Ownable`. No upgrade, no `payable` function, no token.
 
 ### Rules per function
 
@@ -238,6 +243,7 @@ Constructor: `constructor(address gateway_)`, stored `immutable`. No owner, no a
 | `confirmRepayment` | customer-side | repayment Proposed, iouId and amount match, IOU Active | Confirmed, `pending -= a`, `repaid += a`; emits `RepaymentConfirmed`; if `repaid == amountCents` → Settled, `closedAt`, emits `IOUSettled` |
 | `rejectRepayment` | customer-side | repayment Proposed, iouId matches | Rejected, `pending -= a`; emits `RepaymentRejected` |
 | `cancelRepayment` | stored `merchant` | repayment Proposed, iouId matches | Cancelled, `pending -= a`; emits `RepaymentCancelled` |
+| `setGateway` | `msg.sender == owner()` | new gateway non-zero | `gateway = newGateway`; emits `GatewayUpdated`. Later gateway-attested messages must be signed by the new key; existing records are unchanged |
 
 `getOutstandingBalance`: `amountCents - repaidCents` for Pending and Active; `0` for Settled, Rejected, Cancelled; reverts `UnknownIOU` for an unknown id. Invariant: `repaidCents + pendingCents <= amountCents` always.
 

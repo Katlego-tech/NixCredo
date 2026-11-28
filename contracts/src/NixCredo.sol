@@ -3,12 +3,15 @@ pragma solidity ^0.8.24;
 
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {INixCredo} from "./INixCredo.sol";
 
 /// @title NixCredo
 /// @notice Shop credit (IOU) records signed off-chain by the merchant and acknowledged by the
-///         gateway (or the customer's own key). Anyone may relay; msg.sender is never checked.
-contract NixCredo is INixCredo, EIP712 {
+///         gateway (or the customer's own key). Anyone may relay; record writes never check
+///         msg.sender. Access control: only the owner (the deployer) may rotate the gateway key,
+///         and the owner cannot create, change or delete any record.
+contract NixCredo is INixCredo, EIP712, Ownable {
     bytes32 private constant IOU_TYPEHASH = keccak256(
         "IOU(bytes32 iouId,address merchant,bytes32 customerRef,address customerKey,uint64 amountCents,bytes32 detailsHash,uint64 createdAt)"
     );
@@ -30,15 +33,27 @@ contract NixCredo is INixCredo, EIP712 {
 
     uint64 public constant MAX_CLOCK_SKEW = 900;
 
-    address public immutable gateway;
+    address public gateway;
 
     mapping(bytes32 => IOURecord) private _ious;
     mapping(bytes32 => RepaymentRecord) private _repayments;
     mapping(bytes32 => bytes32[]) private _repaymentIds;
 
-    constructor(address gateway_) EIP712("NixCredo", "1") {
+    constructor(address gateway_) EIP712("NixCredo", "1") Ownable(msg.sender) {
         if (gateway_ == address(0)) revert ZeroAddress();
         gateway = gateway_;
+        emit GatewayUpdated(address(0), gateway_);
+    }
+
+    // ---------------------------------------------------------------- access control
+
+    /// @notice Replace the gateway key, e.g. after a leak. Records already on chain are unchanged;
+    ///         from now on only the new key's GatewayAttested signatures are accepted.
+    function setGateway(address newGateway) external onlyOwner {
+        if (newGateway == address(0)) revert ZeroAddress();
+        address previous = gateway;
+        gateway = newGateway;
+        emit GatewayUpdated(previous, newGateway);
     }
 
     // ---------------------------------------------------------------- writes
