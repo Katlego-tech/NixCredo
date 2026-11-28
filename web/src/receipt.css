@@ -1,0 +1,329 @@
+/* W5 receipt page. Uses the W1 tokens from style.css only. */
+.receipt-page {
+  max-width: 560px;
+  margin: 0 auto;
+}
+.receipt-page .back {
+  margin-bottom: 16px;
+}
+.receipt-page h1 {
+  margin-top: 8px;
+}
+.receipt-lede {
+  margin: 12px 0 28px;
+  font-size: 0.875rem;
+}
+
+/* The slip: a till receipt with torn top and bottom edges. */
+.slip {
+  --tear: 8px;
+  position: relative;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  padding: calc(var(--tear) + 24px) 24px calc(var(--tear) + 24px);
+  -webkit-mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg)
+      bottom / calc(var(--tear) * 2) var(--tear) repeat-x,
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg)
+      top / calc(var(--tear) * 2) var(--tear) repeat-x,
+    linear-gradient(#000 0 0) center / 100% calc(100% - var(--tear) * 2)
+      no-repeat;
+  mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg)
+      bottom / calc(var(--tear) * 2) var(--tear) repeat-x,
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg)
+      top / calc(var(--tear) * 2) var(--tear) repeat-x,
+    linear-gradient(#000 0 0) center / 100% calc(100% - var(--tear) * 2)
+      no-repeat;
+}
+.slip-loading,
+.slip-problem {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  padding-block: 56px;
+}
+.slip-problem > svg,
+.slip-loading > svg {
+  color: var(--muted);
+}
+.slip-problem p {
+  font-size: 0.8125rem;
+  max-width: 340px;
+}
+.slip-problem .button {
+  margin-top: 8px;
+}
+.spin {
+  animation: receipt-spin 1.2s linear infinite;
+}
+@keyframes receipt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.slip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px dashed var(--border);
+}
+.slip-brand {
+  font-weight: 900;
+  letter-spacing: -0.04em;
+}
+
+/* The stamp: the status, inked onto the slip. */
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  font-family: "Geist Mono", monospace;
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  transform: rotate(-3deg);
+}
+.stamp.tone-ok {
+  color: var(--accent);
+}
+.stamp.tone-wait {
+  color: var(--muted);
+  border-style: dashed;
+}
+.stamp.tone-stop {
+  color: var(--text);
+}
+
+.slip-owed {
+  display: grid;
+  gap: 4px;
+  padding: 28px 0 24px;
+}
+.slip-owed > span,
+.slip-totals dt,
+.slip-section {
+  font-family: "Geist Mono", monospace;
+  font-size: 0.6875rem;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.slip-owed strong {
+  font-family: "Geist Mono", monospace;
+  font-size: clamp(2.5rem, 11vw, 3.5rem);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.slip-owed p {
+  font-size: 0.8125rem;
+  margin-top: 8px;
+}
+
+.slip-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 0;
+  padding: 20px 0;
+  border-block: 1px dashed var(--border);
+}
+.slip-totals div {
+  display: grid;
+  gap: 4px;
+}
+.slip-totals dd {
+  margin: 0;
+  font-family: "Geist Mono", monospace;
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+.slip-totals dd.slip-date {
+  font-size: 0.8125rem;
+}
+
+.slip-section {
+  margin: 24px 0 8px;
+}
+.slip-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.slip-entries > li {
+  padding: 16px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.entry-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.entry-title {
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.entry-leader {
+  flex: 1;
+  border-bottom: 2px dotted var(--border);
+  transform: translateY(-4px);
+}
+.entry-amount {
+  font-family: "Geist Mono", monospace;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.slip-entries > li.tone-stop .entry-amount {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.entry-date {
+  display: block;
+  margin-top: 2px;
+  font-family: "Geist Mono", monospace;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.entry-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.slip-entries > li.tone-ok .entry-state svg {
+  color: var(--accent);
+}
+.slip-entries > li:not(.tone-ok) .entry-state svg {
+  color: var(--muted);
+}
+.entry-signed {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0 0 0 21px;
+  display: grid;
+  gap: 2px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* Technical details: collapsed; the only place raw values appear. */
+.slip-tech {
+  margin-top: 24px;
+}
+.slip-tech summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.slip-tech summary:focus-visible,
+.tech-retry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.slip-tech summary {
+  gap: 6px;
+  list-style: none;
+}
+.slip-tech summary::-webkit-details-marker {
+  display: none;
+}
+.tech-chevron {
+  transition: transform 0.15s;
+}
+.slip-tech[open] .tech-chevron {
+  transform: rotate(90deg);
+}
+.slip-tech[open] summary {
+  color: var(--text);
+}
+.slip-tech dl {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 0;
+}
+.slip-tech dt,
+.slip-tech h3 {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.slip-tech h3 {
+  margin: 20px 0 8px;
+}
+.slip-tech dd {
+  margin: 2px 0 0;
+}
+.slip-tech dd,
+.tech-events {
+  font-family: "Geist Mono", monospace;
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+.slip-tech a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  display: inline-block;
+  padding-block: 4px;
+}
+.slip-tech p {
+  font-size: 0.75rem;
+}
+.tech-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.tech-events li {
+  display: grid;
+  gap: 2px;
+}
+.tech-events span {
+  font-weight: 400;
+  color: var(--text);
+}
+.tech-retry {
+  min-height: 48px;
+  padding: 0 12px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+}
+
+@media (max-width: 767px) {
+  .slip {
+    padding-inline: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+  .stamp,
+  .tech-chevron {
+    transform: none;
+    transition: none;
+  }
+}

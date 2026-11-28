@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
@@ -24,6 +24,7 @@ import "@fontsource/geist-sans/600.css";
 import "@fontsource/geist-sans/700.css";
 import "@fontsource/geist-sans/900.css";
 import "@fontsource/geist-mono/400.css";
+import { ReceiptPage } from "./ReceiptPage";
 import "./style.css";
 import { useBook, useQueueSync, needsSync } from "./useBook";
 import { syncQueue } from "./sync";
@@ -179,12 +180,7 @@ function App() {
             />
             <Route
               path="/r/:iouId"
-              element={
-                <Unavailable
-                  title="Public receipt"
-                  text="Public receipt verification is not available yet."
-                />
-              }
+              element={<ReceiptPage />}
             />
             <Route
               path="*"
