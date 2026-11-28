@@ -73,7 +73,7 @@ The honest case is narrow (F20). We claim only this:
 | Contract owner (the deployer) | replace the gateway key (`setGateway`), e.g. after a leak; give up that right (`renounceOwnership`) | create, change or delete any record; sign for a merchant | to forge an acceptance: rotate to a key it holds, plus the merchant key, the same as gateway collusion |
 | Merchant + gateway together | forge a whole accepted IOU | — | both keys |
 
-**Gateway trust, plainly.** On today's path (`GatewayAttested`) the customer has no key. We trust the gateway to sign only when the right phone sent the right code and PIN. A dishonest gateway colluding with a merchant could forge an accepted IOU. Every record says which path it used (`ackType`), the gateway keeps an audit log of what it signed, and the gateway key is separate from the relayer key and fixed in the contract at deploy. The `CustomerSigned` path (customer's own device key, stretch) removes this trust.
+**Gateway trust, plainly.** On today's path (`GatewayAttested`) the customer has no key. We trust the gateway to sign only when the right phone sent the right code and PIN. A dishonest gateway colluding with a merchant could forge an accepted IOU. Every record says which path it used (`ackType`), the gateway keeps an audit log of what it signed, and the gateway key is separate from the relayer key. Only the contract owner (the deployer) can replace it, with `setGateway`; each change emits `GatewayUpdated`, and every record names the key that signed it. The `CustomerSigned` path (customer's own device key, stretch) removes this trust.
 
 ## 5. The contract
 
