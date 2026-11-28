@@ -17,7 +17,7 @@ This table is filled in during the day.
 
 ## Tests
 
-The contract tests are in [`contracts/test/`](contracts/test/) (Foundry): signature refusals, rule refusals, balance invariants, fuzz tests and access control. Run them with `forge test --root contracts` after cloning with `--recurse-submodules`.
+The contract tests are in [`contracts/test/`](contracts/test/) (Foundry): signature refusals, rule refusals, balance invariants, fuzz tests and access control. Run them with `forge test --root contracts` after cloning with `--recurse-submodules`. The backend's tests are in [`backend/test/`](backend/test/) (vitest, against a local anvil chain): `npm --prefix backend test`.
 
 ## Access control
 
@@ -45,12 +45,12 @@ Cash is not observed by the chain. The record shows what both sides acknowledged
 
 | Requirement | How NixCredo does it | State |
 |---|---|---|
-| Create an IOU | The merchant signs the IOU on the device and the contract checks the signature. | planned |
-| Record the customer's acknowledgement | The customer replies by SMS (simulated). The gateway submits the acknowledgement. | planned |
-| Accept partial repayments | The merchant records cash repayments, the customer confirms, the contract tracks the balance and rejects overpayment. | planned |
-| Close when settled | The contract closes the IOU automatically on the final repayment. | planned |
-| Deployed on Fuji (chain ID 43113) | Foundry deploy script to Fuji. | planned |
-| Real transactions | The demo shows the Fuji transactions in the explorer. | planned |
+| Create an IOU | The merchant signs the IOU on the device and the contract checks the signature. | on Fuji: [`createIOU`](https://testnet.snowtrace.io/tx/0x407568872f134b033775999bdfeea0e1400cd069d346c299b5e1a8b079effb70) |
+| Record the customer's acknowledgement | The customer replies by SMS (simulated). The gateway submits the acknowledgement. | on Fuji: [`acknowledgeIOU`](https://testnet.snowtrace.io/tx/0x5e08ffe0ddc65f53f962063cf3fcf7e405ce1eacc58eb9c41d6da26f456d1437) |
+| Accept partial repayments | The merchant records cash repayments, the customer confirms, the contract tracks the balance and rejects overpayment. | on Fuji: R200.00 [proposed](https://testnet.snowtrace.io/tx/0x057a7e1ce2fe217ece9e9a2a1778afc5bdcc980adcb235279a2927fec49b6e52) and confirmed by SMS; R400.00 refused as `Overpayment` |
+| Close when settled | The contract closes the IOU automatically on the final repayment. | on Fuji: the final R300.00 ([proposed](https://testnet.snowtrace.io/tx/0xfc3e4f953b3f4af223f11fcb97e265d980575b47a764df2eeb74ccdfab3b36e6)) confirmed; IOU `0xa0d88e58…09f7` is Settled |
+| Deployed on Fuji (chain ID 43113) | Foundry deploy script to Fuji (`scripts/deploy-fuji.sh`). | done: `0x67efeFA2B3c3ca55804b53fF4B5DBe618b40c4BB` |
+| Real transactions | The demo shows the Fuji transactions in the explorer. | done: see the status table above |
 
 ## Why blockchain
 
@@ -78,7 +78,20 @@ forge build
 forge test
 ```
 
-Backend and web: to be added.
+Backend (relayer and SMS-simulator gateway; Node 20 or newer):
+
+```
+cd backend
+npm install
+cp ../.env.example .env        # fill in the relayer and gateway keys and addresses; never commit it
+npm test                       # 32 tests against a local anvil chain
+npm start                      # http://localhost:8787, reads ../shared/config.json
+npm run smoke                  # the whole demo flow against the running backend
+```
+
+Deploy and first records (Katlego's keys): `scripts/deploy-fuji.sh`, then `scripts/first-records.sh` (see `docs/setup.md` §2).
+
+Web app: see `web/README.md`.
 
 ## Built before and during the event
 
