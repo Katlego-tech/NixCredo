@@ -8,9 +8,9 @@ Track 3, "ShopCredit", at the Team1 x OKX Mini Hackathon, Johannesburg, 28 Novem
 
 | Item | State |
 |---|---|
-| Contract on Fuji | not deployed yet |
+| Contract on Fuji (chain 43113) | [`0xDe374B9c20Ce731C8a69986e6A36889ee28415D6`](https://testnet.snowtrace.io/address/0xDe374B9c20Ce731C8a69986e6A36889ee28415D6), deployed 2026-11-28 in [`0x6aa62f25…`](https://testnet.snowtrace.io/tx/0x6aa62f256a8eb78a10bc34dd5bf041661055e85f2958eb02f778e55f5b51a796) |
 | Live demo | not deployed yet |
-| Transactions | none yet |
+| Transactions | [`0x3a0efdeb…`](https://testnet.snowtrace.io/tx/0x3a0efdebe8fd6991e24e8ec489d44669fbc25c8c9a82894d0fab0a9f66e46511) `createIOU` (synthetic R500.00 IOU); [`0x0bfa28da…`](https://testnet.snowtrace.io/tx/0x0bfa28da6d8d41ee37df66358dff71aa16d114377665a65b8bf37c41a3c8590b) `acknowledgeIOU` (accepted through the gateway). Both sent by the relayer to the contract. |
 
 This table is filled in during the day.
 

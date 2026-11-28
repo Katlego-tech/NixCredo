@@ -13,9 +13,9 @@ Draft by Katlego; Kamo edits. A few sentences for the form:
 | Field | Value |
 |---|---|
 | Public repository | <https://github.com/Katlego-tech/NixCredo> |
-| Contract address on Fuji | filled in by K6 after the deploy |
-| Transaction 1 (`createIOU`) | filled in by K6 |
-| Transaction 2 (`acknowledgeIOU`) | filled in by K6 |
+| Contract address on Fuji | `0xDe374B9c20Ce731C8a69986e6A36889ee28415D6` (https://testnet.snowtrace.io/address/0xDe374B9c20Ce731C8a69986e6A36889ee28415D6) |
+| Transaction 1 (`createIOU`) | `0x3a0efdebe8fd6991e24e8ec489d44669fbc25c8c9a82894d0fab0a9f66e46511` |
+| Transaction 2 (`acknowledgeIOU`) | `0x0bfa28da6d8d41ee37df66358dff71aa16d114377665a65b8bf37c41a3c8590b` |
 | Team members' full names | to be confirmed by Katlego and Kamo |
 
 ## Demo script (J1b)
