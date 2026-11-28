@@ -30,6 +30,7 @@ import "@fontsource/geist-sans/700.css";
 import "@fontsource/geist-sans/900.css";
 import "@fontsource/geist-mono/400.css";
 import { config } from "./config";
+import { PhonePage } from "./PhonePage";
 import { ReceiptPage } from "./ReceiptPage";
 import "./style.css";
 import { useBook, useQueueSync, needsSync } from "./useBook";
@@ -341,37 +342,7 @@ function App() {
                 />
               }
             />
-            <Route
-              path="/phone"
-              element={
-                <Pending
-                  title="SMS simulator"
-                  text="A synthetic phone for customer confirmations. No real SMS is sent."
-                >
-                  <label>
-                    Synthetic phone
-                    <select disabled>
-                      <option>Waiting for available phones</option>
-                    </select>
-                  </label>
-                  <div className="empty">
-                    <MessageSquare size={30} />
-                    <h3>Connect to receive messages</h3>
-                    <p>
-                      The gateway service must be available to load your
-                      conversations.
-                    </p>
-                  </div>
-                  <label>
-                    Reply
-                    <input disabled placeholder="Connect to send a reply" />
-                  </label>
-                  <button disabled className="button primary">
-                    Send
-                  </button>
-                </Pending>
-              }
-            />
+            <Route path="/phone" element={<PhonePage />} />
             <Route
               path="/r/:iouId"
               element={<ReceiptPage />}
