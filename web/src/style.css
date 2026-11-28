@@ -626,3 +626,32 @@ h1:focus {
     height: auto;
   }
 }
+.queue-list {
+  padding: 0;
+  list-style: none;
+}
+.queue-list li {
+  display: grid;
+  gap: 8px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+.queue-list span {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+@media (max-width: 767px) {
+  .header-label {
+    max-width: 110px;
+  }
+  .header-tools {
+    gap: 8px;
+  }
+  .header-tools > .button {
+    font-size: 0.625rem;
+    padding: 8px;
+  }
+  .connection {
+    font-size: 0.625rem;
+  }
+}
