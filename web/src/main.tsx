@@ -45,6 +45,8 @@ function App() {
     document.documentElement.dataset.theme || "dark",
   );
   const [online, setOnline] = useState(false);
+  // Until the first health check returns, show neither Online nor Offline.
+  const [checked, setChecked] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [message, setMessage] = useState("");
   const location = useLocation();
@@ -65,7 +67,10 @@ function App() {
       if (checking) return;
       checking = true;
       const available = await backendAvailable();
-      if (active) setOnline(available);
+      if (active) {
+        setOnline(available);
+        setChecked(true);
+      }
       checking = false;
     };
     void check();
@@ -144,7 +149,7 @@ function App() {
               role="status"
             >
               {online ? <Wifi size={16} /> : <WifiOff size={16} />}{" "}
-              {online ? "Online" : "Offline"}
+              {!checked ? "Checking" : online ? "Online" : "Offline"}
             </span>
             <button
               className="icon-button"
@@ -156,7 +161,7 @@ function App() {
           </div>
         </header>
         <main id="main">
-          {!online && (
+          {checked && !online && (
             <div className="offline-banner">
               <WifiOff size={16} />
               <span>
